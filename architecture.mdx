@@ -1,0 +1,141 @@
+---
+title: "Architecture"
+description: "A detailed look at PN Paper Channel's layered design, REST controllers, DynamoDB entities, external service clients, and SQS queue topology."
+---
+
+## High-level overview
+
+Paper Channel follows a classic three-tier reactive architecture:
+
+```
+Inbound HTTP requests
+        │
+        ▼
+┌───────────────────────────────────┐
+│           REST Layer              │  Spring WebFlux controllers
+│  (PaperMessagesRestV1Controller,  │
+│   PaperChannelRestV1Controller,   │
+│   …)                              │
+└────────────────┬──────────────────┘
+                 │
+        reactive Mono / Flux
+                 │
+                 ▼
+┌───────────────────────────────────┐
+│          Service Layer            │  Business logic, prepare/send
+│  (QueueListenerService,           │  orchestration, cost calculation
+│   PaperSendService, …)            │
+└──────┬─────────────────┬──────────┘
+       │                 │
+       ▼                 ▼
+┌────────────┐   ┌───────────────────────────────┐
+│  DynamoDB  │   │  External integrations        │
+│  (tables   │   │  (MS clients + SQS producers) │
+│   below)   │   └───────────────────────────────┘
+└────────────┘
+```
+
+All layers use **Project Reactor** (`Mono`/`Flux`) for non-blocking I/O. SQS consumers (`QueueListener`) bridge the reactive pipeline from incoming queue messages.
+
+## REST controllers
+
+Controllers live in `src/main/java/it/pagopa/pn/paperchannel/rest/v1/`.
+
+| Controller | Responsibility |
+|---|---|
+| `PaperMessagesRestV1Controller` | Internal API — handles `prepare` and `send` paper delivery requests |
+| `PaperChannelRestV1Controller` | Back-office API — manages tenders, delivery drivers, FSU, costs, and geo keys |
+| `PaperCalculatorRestV2Controller` | Cost estimation endpoint for rate-card lookups |
+| `CheckAddressRestV1Controller` | Address validation and normalisation endpoint |
+| `PaperChannelPcRetryV1Controller` | Manual retry endpoint for stalled External Channel requests |
+| `NotificationReworkV1Controller` | Timeline correction operations for re-processed notifications |
+
+## DynamoDB entities
+
+All DynamoDB entity classes live in `src/main/java/it/pagopa/pn/paperchannel/middleware/db/entities/`.
+
+| Entity | Purpose |
+|---|---|
+| `PnDeliveryRequest` | Core record for each prepare/send request lifecycle |
+| `PnEventMeta` | Metadata events associated with a delivery request |
+| `PnEventDemat` | Dematerialisation (scan) events for physical mail items |
+| `PnEventError` | Unrecoverable processing errors recorded for a request |
+| `PnRequestError` | Errors persisted when retry budgets are exhausted |
+| `PnTender` | Tender (gara d'appalto) contract header |
+| `PnDeliveryDriver` | Delivery driver (recapitista) linked to a tender |
+| `PnCost` | Postal rates for a given driver, product, and geo-zone combination |
+| `PnZone` | Geographic zone definitions for postal routing |
+| `PnAddress` | Encrypted address record linked to a request |
+| `PnDiscoveredAddress` | Address resolved from National Registries |
+| `PnAttachmentInfo` | Attachment metadata (safe-storage key, SHA256, page count) |
+| `PnAttachmentsConfig` | Rules for which attachments are included per product/CAP |
+| `PnClientID` | Client identifiers for cross-service calls |
+| `PnErrorMessage` | Human-readable error messages for audit and alerting |
+| `PnErrorDetails` | Structured error detail payloads |
+| `PnPaperChannelTender` | Simplified tender records (new tender flow) |
+| `PnPaperChannelDeliveryDriver` | Simplified delivery driver records |
+| `PnPaperChannelCost` | Simplified cost records |
+| `PnPaperChannelGeoKey` | Geographic routing keys for the simplified tender flow |
+| `PnDeliveryFile` | References to delivery documents stored in Safe Storage |
+| `PnRange` | Numeric range definitions used in rule engines |
+| `PnRuleParams` | Parameters for the document-filter rule engine |
+
+## External service clients
+
+Generated WebClient stubs live under `src/main/java/it/pagopa/pn/paperchannel/middleware/msclient/`. Each interface is backed by an OpenAPI-generated reactive client in `generated/openapi/msclient/`.
+
+| Client interface | Remote service | Key operations |
+|---|---|---|
+| `SafeStorageClient` | pn-safe-storage | Download and upload notification documents |
+| `NationalRegistryClient` | pn-national-registries | Request verified address lookups |
+| `ExternalChannelClient` | pn-ec (External Channel) | Submit postal send requests |
+| `AddressManagerClient` | pn-address-manager | Normalise and validate Italian addresses |
+| `F24Client` | pn-f24 | Request on-demand F24 PDF generation |
+| `RaddAltClient` | pn-radd-alt | Interact with RADD alternative access points |
+| `PaperTrackerClient` | pn-paper-tracker | Query physical mail tracking status |
+
+## SQS queue topology
+
+### Consumed queues
+
+| Property key | Purpose |
+|---|---|
+| `pn.paper-channel.queue-internal` | Internal retry and async-flow events (prepare, address-manager errors, EC errors, F24 errors) |
+| `pn.paper-channel.queue-national-registries` | Address lookup responses from National Registries |
+| `pn.paper-channel.queue-external-channel` | Delivery status updates from External Channel / carriers |
+| `pn.paper-channel.queue-f24` | F24 PDF-ready notifications |
+| `pn.paper-channel.queue-delayer-to-paperchannel` | Phase-2 prepare events relayed from the Delayer service |
+
+### Produced queues / topics
+
+| Producer class | Destination | Purpose |
+|---|---|---|
+| `DeliveryPushMomProducer` | `pn.paper-channel.queue-delivery-push` | Outcome events sent to Delivery Push |
+| `NormalizeAddressQueueMomProducer` | `pn.paper-channel.queue-normalize-address` | Address normalisation requests to Address Manager |
+| `PaperchannelToDelayerMomProducer` | `pn.paper-channel.queue-paperchannel-to-delayer` | Phase-1 prepare results forwarded to the Delayer |
+| `InternalQueueMomProducer` | `pn.paper-channel.queue-internal` | Internal retry scheduling |
+| `EventBridgeProducer` | EventBridge bus | `PaperChannelOutcomeEvent` published for cross-service consumers |
+| `OcrProducer` | `pn.paper-channel.queue-url-ocr-inputs` | Document images queued for OCR processing |
+
+## Encryption flow
+
+Sensitive address fields are encrypted before being persisted in DynamoDB using AWS envelope encryption:
+
+1. Paper Channel calls AWS KMS to generate a data key (configured via `aws.kms.keyId`).
+2. The **AWS Encryption SDK** (`KmsEncryptionImpl`) encrypts the address payload with the data key.
+3. Only the encrypted ciphertext is stored in DynamoDB (`PnAddress`, `PnDiscoveredAddress`).
+4. On read, the SDK retrieves and decrypts the data key from KMS and decrypts the payload in memory.
+5. A second encryption path (`DataVaultEncryptionImpl`) delegates to the **Data Vault** microservice for token-based pseudonymisation of PII.
+
+<Warning>
+  For local development with LocalStack, you must obtain the KMS key ARN from the LocalStack startup logs and set it as `aws.kms.keyId` in your configuration. Without this, address encryption will fail at runtime.
+</Warning>
+
+<CardGroup cols={2}>
+  <Card title="Introduction" icon="book-open" href="/introduction">
+    Return to the service overview and integration map.
+  </Card>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Run the service locally and send your first prepare request.
+  </Card>
+</CardGroup>

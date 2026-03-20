@@ -1,0 +1,396 @@
+---
+title: 'Delivery drivers'
+description: 'Manage delivery drivers (recapitisti) associated with tenders in the pn-paper-channel back-office API.'
+sidebarTitle: 'Delivery drivers'
+icon: 'truck'
+---
+
+Delivery driver endpoints let you list, retrieve, create, update, and delete the delivery drivers participating in a tender. All endpoints are served under the base path `/paper-channel-bo/v1`.
+
+<Info>
+  Authentication uses an API key passed in the `x-api-key` request header. Read operations require the `tender-read` permission; write operations require `tender-write`.
+</Info>
+
+---
+
+## List delivery drivers for a tender
+
+<Badge color="blue">GET</Badge> `/paper-channel-bo/v1/deliveries-drivers/{tenderCode}`
+
+Returns a paginated list of all delivery drivers participating in the specified tender. You can optionally filter by FSU status.
+
+### Path parameters
+
+<ParamField path="tenderCode" type="string" required>
+  The unique code of the tender whose drivers you want to list.
+</ParamField>
+
+### Query parameters
+
+<ParamField query="page" type="integer" default="0">
+  Zero-based page number to retrieve.
+</ParamField>
+
+<ParamField query="size" type="integer" default="5">
+  Number of items per page.
+</ParamField>
+
+<ParamField query="fsu" type="boolean">
+  When set, filters results to include only FSU drivers (`true`) or only non-FSU drivers (`false`). Omit to return all drivers.
+</ParamField>
+
+### Response
+
+<ResponseField name="content" type="DeliveryDriverDTO[]">
+  Array of delivery driver objects on the current page.
+  <Expandable title="DeliveryDriverDTO properties">
+    <ResponseField name="businessName" type="string" required>
+      Company business name (ragione sociale).
+    </ResponseField>
+    <ResponseField name="taxId" type="string" required>
+      Company tax ID (Partita IVA), 11 digits.
+    </ResponseField>
+    <ResponseField name="fsu" type="boolean" required>
+      `true` if this driver is the FSU (Fornitore Servizio Universale) for the tender.
+    </ResponseField>
+    <ResponseField name="denomination" type="string">
+      Driver denomination. Maximum 128 characters.
+    </ResponseField>
+    <ResponseField name="registeredOffice" type="string">
+      Registered office address. Maximum 128 characters.
+    </ResponseField>
+    <ResponseField name="pec" type="string">
+      PEC (certified email) address. Maximum 64 characters.
+    </ResponseField>
+    <ResponseField name="fiscalCode" type="string">
+      Italian fiscal code (codice fiscale), 16 characters.
+    </ResponseField>
+    <ResponseField name="phoneNumber" type="string">
+      Phone number, e.g. `+39012345678`. Maximum 32 characters.
+    </ResponseField>
+    <ResponseField name="uniqueCode" type="string">
+      Unique alphanumeric code for the driver. Maximum 32 characters.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="number" type="integer" required>
+  Current page number.
+</ResponseField>
+
+<ResponseField name="numberOfElements" type="integer" required>
+  Number of elements on the current page.
+</ResponseField>
+
+<ResponseField name="size" type="integer" required>
+  Page size.
+</ResponseField>
+
+<ResponseField name="totalElements" type="integer" required>
+  Total number of delivery drivers across all pages.
+</ResponseField>
+
+<ResponseField name="totalPages" type="integer" required>
+  Total number of pages.
+</ResponseField>
+
+### Response codes
+
+| Code | Description |
+|------|-------------|
+| `200` | OK |
+| `400` | Bad request |
+| `401` | Unauthorized |
+| `403` | Forbidden |
+| `404` | Tender not found |
+| `405` | Method not allowed |
+| `500` | Internal server error |
+
+### Example
+
+```bash
+curl --request GET \
+  --url 'https://<host>/paper-channel-bo/v1/deliveries-drivers/AGD-2024-TE?page=0&size=10' \
+  --header 'x-api-key: <your-api-key>'
+```
+
+---
+
+## Get driver details
+
+<Badge color="blue">GET</Badge> `/paper-channel-bo/v1/deliveries-drivers/{tenderCode}/detail/{deliveryDriverId}`
+
+Returns the details of a single delivery driver associated with a specific tender.
+
+### Path parameters
+
+<ParamField path="tenderCode" type="string" required>
+  The unique code of the tender.
+</ParamField>
+
+<ParamField path="deliveryDriverId" type="string" required>
+  The unique identifier of the delivery driver.
+</ParamField>
+
+### Response
+
+<ResponseField name="result" type="boolean">
+  `true` when the operation succeeded.
+</ResponseField>
+
+<ResponseField name="code" type="number">
+  Return code. `0` = OK, `99` = KO.
+</ResponseField>
+
+<ResponseField name="driver" type="object" required>
+  The requested delivery driver.
+  <Expandable title="DeliveryDriverDTO properties">
+    <ResponseField name="businessName" type="string" required>
+      Company business name.
+    </ResponseField>
+    <ResponseField name="taxId" type="string" required>
+      Company tax ID (11 digits).
+    </ResponseField>
+    <ResponseField name="fsu" type="boolean" required>
+      `true` if this driver is the FSU for the tender.
+    </ResponseField>
+    <ResponseField name="denomination" type="string">
+      Driver denomination.
+    </ResponseField>
+    <ResponseField name="registeredOffice" type="string">
+      Registered office address.
+    </ResponseField>
+    <ResponseField name="pec" type="string">
+      PEC email address.
+    </ResponseField>
+    <ResponseField name="fiscalCode" type="string">
+      Italian fiscal code.
+    </ResponseField>
+    <ResponseField name="phoneNumber" type="string">
+      Phone number.
+    </ResponseField>
+    <ResponseField name="uniqueCode" type="string">
+      Unique alphanumeric driver code.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Response codes
+
+| Code | Description |
+|------|-------------|
+| `200` | OK |
+| `400` | Bad request |
+| `401` | Unauthorized |
+| `403` | Forbidden |
+| `404` | Driver or tender not found |
+| `405` | Method not allowed |
+| `500` | Internal server error |
+
+### Example
+
+```bash
+curl --request GET \
+  --url 'https://<host>/paper-channel-bo/v1/deliveries-drivers/AGD-2024-TE/detail/driver-001' \
+  --header 'x-api-key: <your-api-key>'
+```
+
+---
+
+## Get FSU driver details
+
+<Badge color="blue">GET</Badge> `/paper-channel-bo/v1/deliveries-drivers/{tenderCode}/fsu`
+
+Returns the details of the FSU (Fornitore Servizio Universale) driver for the specified tender.
+
+<Note>
+  Each tender has at most one FSU driver. Use this endpoint as a direct shortcut instead of listing all drivers and filtering by `fsu: true`.
+</Note>
+
+### Path parameters
+
+<ParamField path="tenderCode" type="string" required>
+  The unique code of the tender.
+</ParamField>
+
+### Response
+
+<ResponseField name="result" type="boolean">
+  `true` when the operation succeeded.
+</ResponseField>
+
+<ResponseField name="code" type="number">
+  Return code. `0` = OK, `99` = KO.
+</ResponseField>
+
+<ResponseField name="fsu" type="object">
+  The FSU delivery driver for this tender.
+  <Expandable title="DeliveryDriverDTO properties">
+    <ResponseField name="businessName" type="string" required>
+      Company business name.
+    </ResponseField>
+    <ResponseField name="taxId" type="string" required>
+      Company tax ID (11 digits).
+    </ResponseField>
+    <ResponseField name="fsu" type="boolean" required>
+      Always `true` for this endpoint.
+    </ResponseField>
+    <ResponseField name="denomination" type="string">
+      Driver denomination.
+    </ResponseField>
+    <ResponseField name="registeredOffice" type="string">
+      Registered office address.
+    </ResponseField>
+    <ResponseField name="pec" type="string">
+      PEC email address.
+    </ResponseField>
+    <ResponseField name="fiscalCode" type="string">
+      Italian fiscal code.
+    </ResponseField>
+    <ResponseField name="phoneNumber" type="string">
+      Phone number.
+    </ResponseField>
+    <ResponseField name="uniqueCode" type="string">
+      Unique alphanumeric driver code.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Response codes
+
+| Code | Description |
+|------|-------------|
+| `200` | OK |
+| `400` | Bad request |
+| `401` | Unauthorized |
+| `403` | Forbidden |
+| `404` | FSU or tender not found |
+| `405` | Method not allowed |
+| `500` | Internal server error |
+
+### Example
+
+```bash
+curl --request GET \
+  --url 'https://<host>/paper-channel-bo/v1/deliveries-drivers/AGD-2024-TE/fsu' \
+  --header 'x-api-key: <your-api-key>'
+```
+
+---
+
+## Create or update a delivery driver
+
+<Badge color="green">POST</Badge> `/paper-channel-bo/v1/delivery-driver/{tenderCode}`
+
+Creates a new delivery driver or updates an existing one for the specified tender. Requires the `tender-write` permission.
+
+### Path parameters
+
+<ParamField path="tenderCode" type="string" required>
+  The unique code of the tender this driver belongs to.
+</ParamField>
+
+### Request body
+
+<ParamField body="businessName" type="string" required>
+  Company business name (ragione sociale). Maximum 128 characters.
+</ParamField>
+
+<ParamField body="taxId" type="string" required>
+  Company tax ID (Partita IVA), exactly 11 digits.
+</ParamField>
+
+<ParamField body="fsu" type="boolean" required>
+  Set to `true` to designate this driver as the FSU for the tender.
+</ParamField>
+
+<ParamField body="denomination" type="string">
+  Driver denomination. Maximum 128 characters.
+</ParamField>
+
+<ParamField body="registeredOffice" type="string">
+  Registered office address. Maximum 128 characters.
+</ParamField>
+
+<ParamField body="pec" type="string">
+  PEC (certified email) address. Maximum 64 characters.
+</ParamField>
+
+<ParamField body="fiscalCode" type="string">
+  Italian fiscal code (codice fiscale), 16 characters.
+</ParamField>
+
+<ParamField body="phoneNumber" type="string">
+  Phone number, e.g. `+39012345678`. Maximum 32 characters.
+</ParamField>
+
+<ParamField body="uniqueCode" type="string">
+  Unique alphanumeric code for the driver. Maximum 32 characters.
+</ParamField>
+
+### Response codes
+
+| Code | Description |
+|------|-------------|
+| `200` | OK — driver created or updated |
+| `400` | Bad request |
+| `401` | Unauthorized |
+| `403` | Forbidden |
+| `404` | Tender not found |
+| `405` | Method not allowed |
+| `500` | Internal server error |
+
+### Example
+
+```bash
+curl --request POST \
+  --url 'https://<host>/paper-channel-bo/v1/delivery-driver/AGD-2024-TE' \
+  --header 'x-api-key: <your-api-key>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "businessName": "Poste Italiane SpA",
+    "taxId": "97103880585",
+    "fsu": true,
+    "denomination": "Poste Italiane",
+    "registeredOffice": "Viale Europa 190, Roma",
+    "pec": "postitaliane@pec.posteitaliane.it",
+    "fiscalCode": "97103880585",
+    "phoneNumber": "+390665851"
+  }'
+```
+
+---
+
+## Delete a delivery driver
+
+<Badge color="red">DELETE</Badge> `/paper-channel-bo/v1/{tenderCode}/delivery-driver/{deliveryDriverId}`
+
+Permanently removes a delivery driver from a tender. Requires the `tender-write` permission.
+
+<Warning>
+  Deletion is irreversible. All costs associated with this driver for the specified tender will also be removed.
+</Warning>
+
+### Path parameters
+
+<ParamField path="tenderCode" type="string" required>
+  The unique code of the tender.
+</ParamField>
+
+<ParamField path="deliveryDriverId" type="string" required>
+  The unique identifier of the delivery driver to delete.
+</ParamField>
+
+### Response codes
+
+| Code | Description |
+|------|-------------|
+| `200` | Delivery driver deleted successfully |
+
+### Example
+
+```bash
+curl --request DELETE \
+  --url 'https://<host>/paper-channel-bo/v1/AGD-2024-TE/delivery-driver/driver-001' \
+  --header 'x-api-key: <your-api-key>'
+```

@@ -1,0 +1,130 @@
+---
+title: "Local development"
+description: "Set up and run pn-paper-channel locally using LocalStack for AWS service emulation."
+---
+
+## Prerequisites
+
+Before you start, make sure you have the following installed:
+
+- **Java 17+** — the service targets Java 17
+- **Maven 3.8+** — or use the included `./mvnw` wrapper
+- **Docker** — required to run LocalStack
+- **AWS CLI** — used to inspect LocalStack resources and retrieve the KMS key ARN
+
+## Local services used
+
+pn-paper-channel depends on the following AWS services, all emulated by LocalStack:
+
+| Service | Purpose |
+|---|---|
+| DynamoDB | All application tables (requests, addresses, tenders, costs, etc.) |
+| SQS | Internal and external queues |
+| KMS | Symmetric AES-256-GCM key for address encryption |
+| EventBridge | Publishing `PaperChannelOutcomeEvent` to the core event bus |
+
+## Running locally
+
+<Steps>
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/pagopa/pn-paper-channel.git
+    cd pn-paper-channel
+    ```
+  </Step>
+
+  <Step title="Start LocalStack via Docker">
+    Start LocalStack with the services the application needs:
+
+    ```bash
+    docker run \
+      --rm -d \
+      -p 4566:4566 \
+      -e SERVICES=dynamodb,sqs,kms,events \
+      --name localstack \
+      localstack/localstack
+    ```
+
+    Wait until LocalStack is healthy:
+
+    ```bash
+    curl http://localhost:4566/_localstack/health
+    ```
+  </Step>
+
+  <Step title="Retrieve the KMS key ARN from LocalStack logs">
+    When LocalStack starts, it creates a default KMS key. Retrieve the ARN from the container logs:
+
+    ```bash
+    docker logs localstack 2>&1 | grep -i "kms"
+    ```
+
+    Alternatively, create a key explicitly and capture the ARN:
+
+    ```bash
+    aws --endpoint-url=http://localhost:4566 \
+      --region us-east-1 \
+      kms create-key \
+      --description "pn-paper-channel local key" \
+      --query 'KeyMetadata.Arn' \
+      --output text
+    ```
+
+    Copy the returned ARN — you need it in the next step.
+  </Step>
+
+  <Step title="Set the KMS key ARN in the local config">
+    Open `config/application.properties` and set the `aws.kms.keyId` property to the ARN you copied:
+
+    ```properties
+    aws.kms.keyId=arn:aws:kms:us-east-1:000000000000:key/<your-key-id>
+    ```
+
+    The rest of the config file already points to LocalStack at `http://localhost:4566` and defines all DynamoDB table names and SQS queue names for local use.
+  </Step>
+
+  <Step title="Run the application with Maven">
+    Use the Spring Boot Maven plugin with the `local` profile (which loads `config/application.properties`):
+
+    ```bash
+    ./mvnw spring-boot:run
+    ```
+
+    The service starts on port **8088** (set by `server.port=8088` in `config/application.properties`).
+
+    You can verify it is running:
+
+    ```bash
+    curl http://localhost:8088/status
+    ```
+  </Step>
+
+  <Step title="Run the test suite">
+    ```bash
+    ./mvnw test
+    ```
+
+    Tests run against a mock server bound to port `1050` (configured in `config/application-test.properties` via `mockserver.bean.port=1050`). The test profile sets `pn.env.runtime=TEST` and uses `aws.endpoint-url=http://localhost:4566` for DynamoDB.
+  </Step>
+</Steps>
+
+<Note>
+  pn-paper-channel uses Testcontainers for integration tests. Docker must be running when you execute `./mvnw test` so that Testcontainers can spin up any required containers automatically.
+</Note>
+
+## Local environment variables quick reference
+
+The file `config/application.properties` contains all defaults for local development. Key values:
+
+```properties
+server.port=8088
+pn.env.runtime=DEVELOPMENT
+aws.endpoint-url=http://localhost:4566
+aws.region-code=us-east-1
+aws.kms.keyId=arn:aws:kms:us-east-1:000000000000:key/<your-key-id>
+pn.paper-channel.client-safe-storage-basepath=http://localhost:8120
+pn.paper-channel.client-national-registries-basepath=http://localhost:1080
+pn.paper-channel.client-external-channel-basepath=http://localhost:1080
+```
+
+If you run dependent services (Safe Storage, National Registries, Data Vault, Address Manager) locally, update the `*-basepath` properties accordingly.

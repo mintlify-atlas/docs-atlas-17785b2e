@@ -1,0 +1,141 @@
+---
+title: "National Registries"
+description: "How Paper Channel resolves unknown recipient addresses through pn-national-registries during the prepare phase."
+---
+
+## Overview
+
+**pn-national-registries** is an aggregation gateway that routes address resolution requests to Italian public registries — primarily ANPR (Anagrafe Nazionale della Popolazione Residente) for physical persons and InfoCamere for legal entities. Paper Channel consults National Registries during the **prepare phase** when no valid delivery address is available for a recipient.
+
+The integration is **asynchronous**: Paper Channel fires a lookup request and immediately transitions the delivery request to the `NATIONAL_REGISTRY_WAITING` status. National Registries delivers the result later via a callback on the SQS queue `pn.paper-channel.queue-national-registries`.
+
+<CardGroup cols={2}>
+  <Card title="Outbound: HTTP POST" icon="magnifying-glass">
+    `NationalRegistryClient.finderAddress(...)` submits an address lookup for a given fiscal code.
+  </Card>
+  <Card title="Inbound: SQS" icon="inbox">
+    National Registries pushes the resolved address (or a not-found indicator) back to the Paper Channel queue.
+  </Card>
+</CardGroup>
+
+## Prepare-phase lookup flow
+
+```
+Paper Channel (prepare)
+  └─▶ NationalRegistryServiceImpl.finderAddressFromNationalRegistries(...)
+        ├─▶ builds correlationId via Utility.buildNationalRegistriesCorrelationId(requestId)
+        ├─▶ NationalRegistryClientImpl.finderAddress(correlationId, fiscalCode, personType)
+        │     └─▶ POST /national-registries-private/{recipient-type}/addresses
+        ├─▶ on success: sets entity.correlationId and transitions status → NATIONAL_REGISTRY_WAITING
+        └─▶ on error:   saves NationalRegistryError, calls PrepareFlowStarter.redrivePreparePhaseOneAfterNationalRegistryError
+
+... (async, via SQS) ...
+
+National Registries → SQS queue-national-registries
+  └─▶ Paper Channel SQS consumer processes AddressOKDto callback
+        └─▶ resumes prepare phase with the resolved address
+```
+
+## Client interface
+
+```java
+// NationalRegistryClient.java
+public interface NationalRegistryClient {
+    Mono<AddressOKDto> finderAddress(
+        String correlationId,
+        String recipientTaxId,
+        String recipientType   // "PF" for physical person, "PG" for legal entity
+    );
+}
+```
+
+## Implementation — `NationalRegistryClientImpl`
+
+The client calls the **`AddressApi.getAddresses`** operation:
+
+- **Endpoint**: `POST /national-registries-private/{recipient-type}/addresses`
+- **Header**: `pn-national-registries-cx-id` set from `pnPaperChannelConfig.getNationalRegistryCxId()`
+
+### Request body built by the client
+
+```java
+// NationalRegistryClientImpl.java
+AddressRequestBodyDto addressRequestBodyDto = new AddressRequestBodyDto();
+AddressRequestBodyFilterDto filterDto = new AddressRequestBodyFilterDto();
+filterDto.setCorrelationId(correlationId);
+filterDto.setDomicileType(AddressRequestBodyFilterDto.DomicileTypeEnum.PHYSICAL);
+filterDto.setTaxId(recipientTaxId);
+filterDto.setReferenceRequestDate(DateUtils.getOffsetDateTimeFromDate(Instant.now()));
+addressRequestBodyDto.setFilter(filterDto);
+```
+
+<ParamField body="correlationId" type="string" required>
+  Correlation identifier used to match the asynchronous callback. Built by `Utility.buildNationalRegistriesCorrelationId(requestId)`.
+</ParamField>
+
+<ParamField body="taxId" type="string" required>
+  Recipient fiscal code (or VAT number for legal entities).
+</ParamField>
+
+<ParamField body="domicileType" type="string" required>
+  Always `PHYSICAL` — Paper Channel only requests physical postal addresses.
+</ParamField>
+
+<ParamField body="referenceRequestDate" type="string" required>
+  ISO-8601 timestamp representing the reference date for the address lookup.
+</ParamField>
+
+## Response — `AddressOKDto`
+
+The synchronous HTTP response acknowledges receipt of the request. The actual resolved address arrives asynchronously via SQS. The SQS payload is mapped to an `AddressOKDto` by the queue consumer and then used to resume the prepare flow.
+
+## Service layer — `NationalRegistryServiceImpl`
+
+`NationalRegistryServiceImpl` implements `NationalRegistryService` and orchestrates the full lookup lifecycle:
+
+```java
+// NationalRegistryServiceImpl.java
+public void finderAddressFromNationalRegistries(
+    String requestId,
+    String relatedRequestId,
+    String fiscalCode,
+    String personType,
+    String iun,
+    Integer attempt
+) { ... }
+```
+
+**On success** (HTTP 200 from National Registries):
+1. Stores the `correlationId` on the `PnDeliveryRequest` entity.
+2. Transitions the request status to `NATIONAL_REGISTRY_WAITING`.
+
+**On error** (any exception from `finderAddress`):
+1. Builds a `NationalRegistryError` object carrying `iun`, `requestId`, `relatedRequestId`, `fiscalCode`, and `receiverType`.
+2. Persists the error and transitions status to `NATIONAL_REGISTRY_ERROR`.
+3. Schedules a re-drive via `PrepareFlowStarter.redrivePreparePhaseOneAfterNationalRegistryError(payload, attempt)`.
+
+## Configuration
+
+| Property | Description | Example |
+|----------|-------------|--------|
+| `pn.paper-channel.client-national-registries-basepath` | Base URL of the National Registries service | `http://localhost:1080` |
+| `pn.paper-channel.national-registry-cx-id` | Client identity header sent on every request | `pn-paper-channel` |
+| `pn.paper-channel.queue-national-registries` | SQS queue name for incoming address callbacks | `local-ext-channels-inputs` |
+| `pn.paper-channel.attempt-queue-national-registries` | Max consumer retry attempts on the inbound queue | `3` |
+
+## Error handling
+
+| Exception / Status | Cause | Behaviour |
+|--------------------|-------|-----------|
+| `NATIONAL_REGISTRY_LISTENER_EXCEPTION` | Error processing the inbound SQS callback | Logged; exception propagated to the queue consumer |
+| `NATIONAL_REGISTRY_ADDRESS_NOT_FOUND` | National Registries confirms no address exists for the fiscal code | Prepare flow terminates with an unreachable-address outcome |
+| `NATIONAL_REGISTRY_ERROR` (status) | HTTP error from the synchronous `finderAddress` call | Error is persisted and re-drive is attempted |
+| `WebClientResponseException` | Non-2xx HTTP response | Response body is logged at `ERROR` level; exception re-emitted |
+
+<Note>
+  The `correlationId` stored on the delivery request is the key used to correlate the asynchronous SQS callback with the original prepare request. Losing this value makes it impossible to resume the flow.
+</Note>
+
+<Tip>
+  For physical persons (`PF`), National Registries routes the request to **ANPR**. For legal entities (`PG`), it routes to **InfoCamere**. The `recipientType` path parameter controls this routing.
+</Tip>

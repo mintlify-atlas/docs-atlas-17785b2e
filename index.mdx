@@ -1,97 +1,70 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "PN Paper Channel"
+description: "Microservice for managing paper (postal) delivery requests within the PagoPA digital notification platform."
 ---
 
-## Setting up
-
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Get Started" icon="rocket" href="/introduction">
+    Learn what Paper Channel is and how it fits into the PagoPA notification platform.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Architecture" icon="sitemap" href="/architecture">
+    Understand the service architecture, components, and AWS integrations.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Quickstart" icon="bolt" href="/quickstart">
+    Set up a local development environment and send your first request.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="API Reference" icon="code" href="/api/internal/paper-messages">
+    Explore the full internal and back-office API surface.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What is PN Paper Channel?
 
-Everything you need to create world-class documentation.
+PN Paper Channel is a Spring Boot microservice within the **PagoPA (Piattaforma Notifiche)** ecosystem. It manages the full lifecycle of paper correspondence — registered mail and certified letters — sent to Italian citizens as legal notifications.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+The service handles:
 
-## Need inspiration?
+- **Prepare phase** — validates the delivery request, resolves recipient addresses via National Registries, and computes delivery costs based on active tender contracts
+- **Send phase** — submits validated requests to External Channel for physical dispatch and registers the cost
+- **Event processing** — consumes SQS events from postal operators, applies business rules per status code, and forwards progression events to Delivery Push
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<CardGroup cols={3}>
+  <Card title="Paper Delivery Flow" icon="paper-plane" href="/concepts/paper-delivery-flow">
+    Two-phase prepare/send lifecycle
+  </Card>
+  <Card title="Tenders & Costs" icon="file-contract" href="/concepts/tenders-and-costs">
+    Procurement contracts and postal pricing
+  </Card>
+  <Card title="Queue Events" icon="tower-broadcast" href="/concepts/queue-events">
+    SQS-based status event processing
+  </Card>
+  <Card title="Address Resolution" icon="location-dot" href="/concepts/address-resolution">
+    Multi-step address lookup and fallback
+  </Card>
+  <Card title="Local Development" icon="laptop-code" href="/guides/local-development">
+    Run the service with LocalStack
+  </Card>
+  <Card title="Configuration" icon="gear" href="/guides/configuration">
+    All application properties explained
+  </Card>
+</CardGroup>
+
+## Key capabilities
+
+<AccordionGroup>
+  <Accordion title="Asynchronous two-phase delivery">
+    Delivery requests are split into a **prepare** step (address resolution, cost calculation) and a **send** step (submission to External Channel). This decoupling allows callers to validate and cost a request before committing to dispatch.
+  </Accordion>
+  <Accordion title="Tender-based cost management">
+    Postal costs are managed via procurement contracts (tenders) that define per-product, per-zone pricing with weight-based ranges. The back-office API and a dedicated Lambda function expose full CRUD operations for tender management.
+  </Accordion>
+  <Accordion title="Chained SQS event handlers">
+    Incoming delivery status codes (RECAG, RECRN, PNAG series) are processed by a chain of specialized message handlers. Each handler applies Italian postal regulation rules and delegates to downstream services such as Delivery Push and Safe Storage.
+  </Accordion>
+  <Accordion title="Encrypted address storage">
+    Recipient addresses are encrypted at rest using AWS KMS via the AWS Encryption SDK. Address de-anonymization is performed on-demand through the Data Vault microservice.
+  </Accordion>
+  <Accordion title="National Registry integration">
+    When a recipient address is not available, Paper Channel queries the National Registries service (ANPR/INA) to resolve the current physical address before attempting delivery.
+  </Accordion>
+</AccordionGroup>

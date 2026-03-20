@@ -1,80 +1,203 @@
 ---
 title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+description: "Clone pn-paper-channel, configure LocalStack, and send your first paper-delivery prepare request in under ten minutes."
 ---
 
-## Get started in three steps
+## Prerequisites
 
-Get your documentation site running locally and make your first customization.
+Before you start, make sure you have the following tools installed:
 
-### Step 1: Set up your local environment
+| Tool | Minimum version | Notes |
+|---|---|---|
+| Java (JDK) | 17 | Required by `pn-parent` 2.1.2-SPRINGBOOT3 |
+| Maven | 3.8+ | Used for build and code generation |
+| Docker | 20.10+ | Required to run LocalStack |
+| AWS CLI | 2.x | Used to bootstrap LocalStack resources |
+| LocalStack | 2.x | Emulates DynamoDB, SQS, and KMS locally |
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+<Steps>
 
-### Step 2: Deploy your changes
+<Step title="Clone the repository">
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+Clone the repository and enter the project directory:
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+```bash
+git clone https://github.com/pagopa/pn-paper-channel.git
+cd pn-paper-channel
+```
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+</Step>
 
-### Step 3: Go live
+<Step title="Start LocalStack and obtain the KMS key ARN">
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+Start LocalStack with the services that Paper Channel depends on:
 
-## Next steps
+```bash
+docker run --rm -d \
+  --name localstack \
+  -p 4566:4566 \
+  -e SERVICES=dynamodb,sqs,kms,events \
+  localstack/localstack:latest
+```
 
-Now that you have your docs running, explore these key features:
+Create a KMS key for address encryption:
 
-<CardGroup cols={2}>
+```bash
+aws --endpoint-url=http://localhost:4566 \
+    kms create-key \
+    --region eu-south-1 \
+    --query 'KeyMetadata.KeyId' \
+    --output text
+```
 
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
+Save the printed ARN — you will need it in the next step. It looks like:
 
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
-</CardGroup>
+```
+arn:aws:kms:eu-south-1:000000000000:key/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+```
 
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+  The README explicitly calls out this step: for local testing with LocalStack you must retrieve the KMS key ARN from the LocalStack logs (or from the `create-key` output) and set it as `aws.kms.keyId` in your configuration.
 </Note>
+
+</Step>
+
+<Step title="Create the required SQS queues and DynamoDB tables">
+
+Create the SQS queues that the service listens on:
+
+```bash
+for QUEUE in \
+  pn-paper-channel-internal \
+  pn-paper-channel-national-registries \
+  pn-paper-channel-external-channel \
+  pn-paper-channel-f24 \
+  pn-paper-channel-delayer-to-paperchannel \
+  pn-paper-channel-to-delivery-push \
+  pn-paper-channel-normalize-address \
+  pn-paper-channel-to-delayer; do
+  aws --endpoint-url=http://localhost:4566 \
+      sqs create-queue \
+      --queue-name "$QUEUE" \
+      --region eu-south-1
+done
+```
+
+</Step>
+
+<Step title="Configure the application">
+
+Create a local properties override file at the project root. Replace `<KMS_KEY_ARN>` with the value from step 2:
+
+```properties
+# application-local.properties
+
+spring.application.name=PN-PAPER-CHANNEL
+pn.env.runtime=DEV
+
+# AWS / LocalStack endpoints
+cloud.aws.region.static=eu-south-1
+cloud.aws.credentials.access-key=test
+cloud.aws.credentials.secret-key=test
+
+aws.kms.keyId=<KMS_KEY_ARN>
+
+# Endpoint overrides — point all AWS clients at LocalStack
+cloud.aws.endpoint=http://localhost:4566
+
+# SQS queue names
+pn.paper-channel.queue-internal=pn-paper-channel-internal
+pn.paper-channel.queue-national-registries=pn-paper-channel-national-registries
+pn.paper-channel.queue-external-channel=pn-paper-channel-external-channel
+pn.paper-channel.queue-f24=pn-paper-channel-f24
+pn.paper-channel.queue-delayer-to-paperchannel=pn-paper-channel-delayer-to-paperchannel
+pn.paper-channel.queue-delivery-push=pn-paper-channel-to-delivery-push
+pn.paper-channel.queue-normalize-address=pn-paper-channel-normalize-address
+pn.paper-channel.queue-paperchannel-to-delayer=pn-paper-channel-to-delayer
+
+# Core operational settings (from application.properties defaults)
+pn.paper-channel.refinement-duration=10d
+pn.paper-channel.compiuta-giacenza-ar-duration=30d
+pn.paper-channel.prepare-two-phases=true
+pn.paper-channel.enabledocfilterruleengine=true
+pn.paper-channel.cost-rounding-mode=HALF_UP
+```
+
+</Step>
+
+<Step title="Build and run">
+
+Generate OpenAPI stubs and compile the project:
+
+```bash
+mvn clean package -DskipTests
+```
+
+Run the application with the local profile:
+
+```bash
+mvn spring-boot:run \
+  -Dspring-boot.run.profiles=local \
+  -Dspring-boot.run.arguments="--spring.config.additional-location=file:./application-local.properties"
+```
+
+The service starts on port 8080 by default. Verify it is healthy:
+
+```bash
+curl -s http://localhost:8080/status
+```
+
+You should receive HTTP 200.
+
+</Step>
+
+<Step title="Send a test prepare request">
+
+Submit a paper-delivery prepare request. The `requestId` path parameter must be between 5 and 100 characters.
+
+```bash
+curl -s -X POST \
+  'http://localhost:8080/paper-channel-private/v1/b2b/paper-deliveries-prepare/test-request-001' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "requestId": "test-request-001",
+    "iun": "TEST-IUN-2026-001",
+    "paId": "00000000000",
+    "printType": "BN_FRONTE_RETRO",
+    "receiverType": "PF",
+    "receiverAddress": {
+      "address": "Via Roma 1",
+      "city": "Roma",
+      "pr": "RM",
+      "country": "IT",
+      "cap": "00100"
+    },
+    "attachmentUrls": []
+  }'
+```
+
+A `204 No Content` response means the request was accepted for asynchronous processing. A `200 OK` with a `PrepareEvent` body means the address was confirmed immediately and the cost is available.
+
+Poll the prepare result at any time:
+
+```bash
+curl -s \
+  'http://localhost:8080/paper-channel-private/v1/b2b/paper-deliveries-prepare/test-request-001'
+```
+
+<Tip>
+  Once the prepare request returns a confirmed address and cost, you can progress to the send phase by calling `POST /paper-channel-private/v1/b2b/paper-deliveries-send/{requestId}` with the same `requestId`.
+</Tip>
+
+</Step>
+
+</Steps>
+
+<CardGroup cols={2}>
+  <Card title="Introduction" icon="book-open" href="/introduction">
+    Learn what Paper Channel does and which services it integrates with.
+  </Card>
+  <Card title="Architecture" icon="sitemap" href="/architecture">
+    Explore the REST controllers, DynamoDB tables, and queue topology in depth.
+  </Card>
+</CardGroup>

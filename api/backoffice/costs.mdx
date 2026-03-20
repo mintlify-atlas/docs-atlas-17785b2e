@@ -1,0 +1,313 @@
+---
+title: 'Costs'
+description: 'Manage delivery costs associated with drivers and tenders in the pn-paper-channel back-office API.'
+sidebarTitle: 'Costs'
+icon: 'euro-sign'
+---
+
+Cost endpoints let you retrieve, create, update, and delete the delivery costs for a specific driver participating in a tender. Costs are organized by product type, CAP codes (domestic) or international zone, and weight ranges. All endpoints are served under the base path `/paper-channel-bo/v1`.
+
+<Info>
+  Authentication uses an API key passed in the `x-api-key` request header. Read operations require the `tender-read` permission; write operations require `tender-write`.
+</Info>
+
+---
+
+## List costs for a driver and tender
+
+<Badge color="blue">GET</Badge> `/paper-channel-bo/v1/{tenderCode}/delivery-driver/{deliveryDriverId}/get-cost`
+
+Returns a paginated list of all costs for a delivery driver participating in a specific tender.
+
+### Path parameters
+
+<ParamField path="tenderCode" type="string" required>
+  The unique code of the tender.
+</ParamField>
+
+<ParamField path="deliveryDriverId" type="string" required>
+  The unique identifier of the delivery driver.
+</ParamField>
+
+### Query parameters
+
+<ParamField query="page" type="integer" default="0">
+  Zero-based page number to retrieve.
+</ParamField>
+
+<ParamField query="size" type="integer" default="5">
+  Number of items per page.
+</ParamField>
+
+### Response
+
+<ResponseField name="content" type="CostDTO[]" required>
+  Array of cost records on the current page.
+  <Expandable title="CostDTO properties">
+    <ResponseField name="uid" type="string">
+      Unique identifier for the cost record.
+    </ResponseField>
+    <ResponseField name="tenderCode" type="string">
+      Code of the associated tender.
+    </ResponseField>
+    <ResponseField name="driverCode" type="string">
+      Code of the associated delivery driver.
+    </ResponseField>
+    <ResponseField name="productType" type="string" required>
+      Product type. One of `AR` (Raccomandata A/R), `890` (Legge 890), `RS` (Raccomandata Semplice).
+    </ResponseField>
+    <ResponseField name="price" type="number" required>
+      Base price in euros. Range: 0–999999.
+    </ResponseField>
+    <ResponseField name="price50" type="number">
+      Price for shipments up to 50 g. Range: 0–999999.
+    </ResponseField>
+    <ResponseField name="price100" type="number">
+      Price for shipments up to 100 g. Range: 0–999999.
+    </ResponseField>
+    <ResponseField name="price250" type="number">
+      Price for shipments up to 250 g. Range: 0–999999.
+    </ResponseField>
+    <ResponseField name="price350" type="number">
+      Price for shipments up to 350 g. Range: 0–999999.
+    </ResponseField>
+    <ResponseField name="price1000" type="number">
+      Price for shipments up to 1000 g. Range: 0–999999.
+    </ResponseField>
+    <ResponseField name="price2000" type="number">
+      Price for shipments up to 2000 g. Range: 0–999999.
+    </ResponseField>
+    <ResponseField name="priceAdditional" type="number" required>
+      Additional per-unit price applied above the highest weight bracket. Range: 0–999999.
+    </ResponseField>
+    <ResponseField name="cap" type="string[]">
+      List of 5-digit Italian CAP (postal codes) this cost applies to. Use for domestic coverage.
+    </ResponseField>
+    <ResponseField name="zone" type="string">
+      International delivery zone. One of `ZONE_1`, `ZONE_2`, `ZONE_3`. Mutually exclusive with `cap`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="number" type="integer" required>
+  Current page number.
+</ResponseField>
+
+<ResponseField name="numberOfElements" type="integer" required>
+  Number of elements on the current page.
+</ResponseField>
+
+<ResponseField name="size" type="integer" required>
+  Page size.
+</ResponseField>
+
+<ResponseField name="totalElements" type="integer" required>
+  Total number of cost records across all pages.
+</ResponseField>
+
+<ResponseField name="totalPages" type="integer" required>
+  Total number of pages.
+</ResponseField>
+
+### Response codes
+
+| Code | Description |
+|------|-------------|
+| `200` | OK |
+| `400` | Bad request |
+| `401` | Unauthorized |
+| `403` | Forbidden |
+| `404` | Driver or tender not found |
+| `405` | Method not allowed |
+| `500` | Internal server error |
+
+### Example
+
+```bash
+curl --request GET \
+  --url 'https://<host>/paper-channel-bo/v1/AGD-2024-TE/delivery-driver/driver-001/get-cost?page=0&size=10' \
+  --header 'x-api-key: <your-api-key>'
+```
+
+---
+
+## Create or update a cost
+
+<Badge color="green">POST</Badge> `/paper-channel-bo/v1/{tenderCode}/delivery-driver/{deliveryDriverId}/cost`
+
+Creates a new cost record or updates an existing one for a delivery driver in a specific tender. Requires the `tender-write` permission.
+
+<Note>
+  Provide either `cap` (for domestic deliveries) or `zone` (for international deliveries), not both.
+</Note>
+
+### Path parameters
+
+<ParamField path="tenderCode" type="string" required>
+  The unique code of the tender.
+</ParamField>
+
+<ParamField path="deliveryDriverId" type="string" required>
+  The unique identifier of the delivery driver.
+</ParamField>
+
+### Request body
+
+<ParamField body="productType" type="string" required>
+  Product type. One of:
+  - `AR` — Raccomandata A/R
+  - `890` — Legge 890
+  - `RS` — Raccomandata Semplice
+</ParamField>
+
+<ParamField body="price" type="number" required>
+  Base price in euros. Range: 0–999999.
+</ParamField>
+
+<ParamField body="priceAdditional" type="number" required>
+  Additional per-unit price above the highest weight bracket. Range: 0–999999.
+</ParamField>
+
+<ParamField body="uid" type="string">
+  Unique identifier of the cost record. Provide to update an existing record; omit to create a new one.
+</ParamField>
+
+<ParamField body="price50" type="number">
+  Price for shipments up to 50 g. Range: 0–999999.
+</ParamField>
+
+<ParamField body="price100" type="number">
+  Price for shipments up to 100 g. Range: 0–999999.
+</ParamField>
+
+<ParamField body="price250" type="number">
+  Price for shipments up to 250 g. Range: 0–999999.
+</ParamField>
+
+<ParamField body="price350" type="number">
+  Price for shipments up to 350 g. Range: 0–999999.
+</ParamField>
+
+<ParamField body="price1000" type="number">
+  Price for shipments up to 1000 g. Range: 0–999999.
+</ParamField>
+
+<ParamField body="price2000" type="number">
+  Price for shipments up to 2000 g. Range: 0–999999.
+</ParamField>
+
+<ParamField body="cap" type="string[]">
+  List of 5-digit Italian CAP postal codes this cost applies to. Each value must match `/^[0-9]{5}$/`.
+</ParamField>
+
+<ParamField body="zone" type="string">
+  International delivery zone. One of `ZONE_1`, `ZONE_2`, `ZONE_3`.
+</ParamField>
+
+### Response codes
+
+| Code | Description |
+|------|-------------|
+| `200` | OK — cost created or updated |
+| `400` | Bad request |
+| `401` | Unauthorized |
+| `403` | Forbidden |
+| `404` | Driver or tender not found |
+| `405` | Method not allowed |
+| `500` | Internal server error |
+
+### Examples
+
+<CodeGroup>
+
+```bash Domestic cost (by CAP)
+curl --request POST \
+  --url 'https://<host>/paper-channel-bo/v1/AGD-2024-TE/delivery-driver/driver-001/cost' \
+  --header 'x-api-key: <your-api-key>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "productType": "AR",
+    "price": 3.50,
+    "price50": 3.50,
+    "price100": 4.20,
+    "price250": 5.00,
+    "price350": 5.80,
+    "price1000": 7.50,
+    "price2000": 10.00,
+    "priceAdditional": 0.50,
+    "cap": ["00100", "00118", "00121"]
+  }'
+```
+
+```bash International cost (by zone)
+curl --request POST \
+  --url 'https://<host>/paper-channel-bo/v1/AGD-2024-TE/delivery-driver/driver-001/cost' \
+  --header 'x-api-key: <your-api-key>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "productType": "RS",
+    "price": 8.00,
+    "priceAdditional": 1.20,
+    "zone": "ZONE_1"
+  }'
+```
+
+</CodeGroup>
+
+---
+
+## Delete a cost
+
+<Badge color="red">DELETE</Badge> `/paper-channel-bo/v1/{tenderCode}/delivery-driver/{deliveryDriverId}/cost/{uuid}`
+
+Permanently deletes a cost record associated with a delivery driver and tender. Requires the `tender-write` permission.
+
+<Warning>
+  Deletion is irreversible.
+</Warning>
+
+### Path parameters
+
+<ParamField path="tenderCode" type="string" required>
+  The unique code of the tender.
+</ParamField>
+
+<ParamField path="deliveryDriverId" type="string" required>
+  The unique identifier of the delivery driver.
+</ParamField>
+
+<ParamField path="uuid" type="string" required>
+  The unique identifier (`uid`) of the cost record to delete.
+</ParamField>
+
+### Response codes
+
+| Code | Description |
+|------|-------------|
+| `200` | Cost deleted successfully |
+
+### Example
+
+```bash
+curl --request DELETE \
+  --url 'https://<host>/paper-channel-bo/v1/AGD-2024-TE/delivery-driver/driver-001/cost/c1a2b3d4-e5f6-7890-abcd-ef1234567890' \
+  --header 'x-api-key: <your-api-key>'
+```
+
+---
+
+## Product types reference
+
+| Value | Description |
+|-------|-------------|
+| `AR` | Raccomandata A/R (registered mail with return receipt) |
+| `890` | Legge 890 (judicial notification mail) |
+| `RS` | Raccomandata Semplice (simple registered mail) |
+
+## International zones reference
+
+| Value | Description |
+|-------|-------------|
+| `ZONE_1` | International zone 1 |
+| `ZONE_2` | International zone 2 |
+| `ZONE_3` | International zone 3 |

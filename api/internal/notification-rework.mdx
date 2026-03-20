@@ -1,0 +1,120 @@
+---
+title: 'Notification rework'
+description: 'Initialise a timeline correction for an existing paper delivery request, allowing corrective delivery events to overwrite the recorded timeline.'
+sidebarTitle: 'Notification rework'
+---
+
+The notification rework endpoint lets you reset the state of an existing paper delivery request so that corrective delivery events can be applied. When a courier reports events that should supersede previously recorded ones, you call this endpoint first to invalidate the stale timeline entries, then forward the corrective events through the normal SQS flow.
+
+<Info>
+  Base path: `/paper-channel-private/v1`
+
+  This is an internal API. It is not exposed publicly and requires network-level access to the private Paper Channel service.
+</Info>
+
+<Warning>
+  This endpoint is irreversible. Once initialised, the previously recorded delivery events for the request are deleted and cannot be restored. Use it only when you have confirmed corrective events ready to be applied.
+</Warning>
+
+---
+
+## Initialise notification rework
+
+`PUT /paper-channel-private/v1/rework/{requestId}/init`
+
+Updates the delivery request record and deletes its stored events, preparing the request to accept corrective delivery events from the courier. On success the service returns `204 No Content`.
+
+### Use case: correcting a notification timeline
+
+Delivery events are occasionally reported out of order or with incorrect data by the courier's tracking system. When pn-delivery-push detects an inconsistency that must be corrected retroactively:
+
+<Steps>
+  <Step title="Identify the affected request">
+    Locate the `requestId` for the delivery that contains the incorrect timeline entries.
+  </Step>
+  <Step title="Obtain a rework identifier">
+    Generate or receive a `reworkId` that uniquely identifies this correction operation. This value is used for audit purposes and to correlate the rework with its trigger.
+  </Step>
+  <Step title="Call initNotificationRework">
+    Submit a `PUT` request with the `requestId` and `reworkId`. Paper Channel deletes the existing delivery events and marks the request as ready to accept corrective ones.
+  </Step>
+  <Step title="Apply corrective events">
+    Forward the corrective delivery events through the standard SQS/External Channel flow. Paper Channel processes them against the now-clean request record.
+  </Step>
+</Steps>
+
+### Path parameters
+
+<ParamField path="requestId" type="string" required>
+  The identifier of the paper delivery request to rework.
+
+  - Minimum length: 5
+  - Maximum length: 100
+</ParamField>
+
+### Query parameters
+
+<ParamField query="reworkId" type="string" required>
+  Unique identifier for this rework operation. Used for audit and correlation purposes.
+</ParamField>
+
+### Responses
+
+| Status | Meaning |
+|--------|---------|
+| `204` | Rework initialised successfully. The request record has been updated and its events deleted. |
+| `400` | Syntactic validation error in the request parameters. |
+| `404` | No delivery request found for the given `requestId`. |
+| `500` | Internal server error. |
+
+This endpoint returns no response body on success.
+
+<RequestExample>
+
+```bash Initialise rework
+curl --request PUT \
+  --url 'https://api.paperchannel.pagopa.local/paper-channel-private/v1/rework/ABCD-HILM-YKWX-202202-1_rec0_try1/init?reworkId=RWK-20240315-001'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```text 204
+(empty body)
+```
+
+```json 404
+{
+  "status": 404,
+  "title": "Not Found",
+  "detail": "No delivery request found for the given requestId.",
+  "traceId": "123e4567-e89b-12d3-a456-426614174020",
+  "timestamp": "2024-03-15T14:00:00.444Z",
+  "errors": [{ "code": "PN_PAPERCHANNEL_NOT_FOUND" }]
+}
+```
+
+```json 400
+{
+  "status": 400,
+  "title": "Bad Request",
+  "detail": "Invalid requestId or reworkId format.",
+  "traceId": "123e4567-e89b-12d3-a456-426614174021",
+  "timestamp": "2024-03-15T14:00:00.444Z",
+  "errors": [{ "code": "PN_PAPERCHANNEL_VALIDATION_ERROR" }]
+}
+```
+
+```json 500
+{
+  "status": 500,
+  "title": "Internal Server Error",
+  "detail": "An unexpected error occurred.",
+  "traceId": "123e4567-e89b-12d3-a456-426614174022",
+  "timestamp": "2024-03-15T14:00:00.444Z",
+  "errors": [{ "code": "PN_PAPERCHANNEL_INTERNAL_ERROR" }]
+}
+```
+
+</ResponseExample>

@@ -1,0 +1,429 @@
+---
+title: 'Tenders'
+description: "Manage procurement tenders (gare d'appalto) in the pn-paper-channel back-office API."
+sidebarTitle: 'Tenders'
+icon: 'file-contract'
+---
+
+The tenders endpoints let you list, create, update, and delete procurement tenders. All endpoints are served under the base path `/paper-channel-bo/v1`.
+
+<Info>
+  Authentication uses an API key passed in the `x-api-key` request header. Read operations require the `tender-read` permission; write operations require `tender-write`.
+</Info>
+
+---
+
+## List all tenders
+
+<Badge color="blue">GET</Badge> `/paper-channel-bo/v1/tenders`
+
+Returns a paginated list of all procurement tenders.
+
+### Query parameters
+
+<ParamField query="page" type="integer" default="0">
+  Zero-based page number to retrieve.
+</ParamField>
+
+<ParamField query="size" type="integer" default="5">
+  Number of items per page.
+</ParamField>
+
+### Response
+
+<ResponseField name="content" type="TenderDTO[]" required>
+  Array of tender objects on the current page.
+  <Expandable title="TenderDTO properties">
+    <ResponseField name="code" type="string" required>
+      Unique tender code, e.g. `AGD-2023-TE`. Maximum 128 characters.
+    </ResponseField>
+    <ResponseField name="name" type="string" required>
+      Human-readable tender name, e.g. `Gara 2023`. Maximum 128 characters.
+    </ResponseField>
+    <ResponseField name="startDate" type="string" required>
+      Tender start date in ISO 8601 date format (`YYYY-MM-DD`).
+    </ResponseField>
+    <ResponseField name="endDate" type="string" required>
+      Tender end date in ISO 8601 date format (`YYYY-MM-DD`).
+    </ResponseField>
+    <ResponseField name="status" type="string" required>
+      Current tender status. One of `CREATED`, `VALIDATED`, `IN_PROGRESS`, `ENDED`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="number" type="integer" required>
+  Current page number.
+</ResponseField>
+
+<ResponseField name="numberOfElements" type="integer" required>
+  Number of elements on the current page.
+</ResponseField>
+
+<ResponseField name="size" type="integer" required>
+  Page size.
+</ResponseField>
+
+<ResponseField name="totalElements" type="integer" required>
+  Total number of tenders across all pages.
+</ResponseField>
+
+<ResponseField name="totalPages" type="integer" required>
+  Total number of pages.
+</ResponseField>
+
+<ResponseField name="first" type="boolean">
+  `true` if this is the first page.
+</ResponseField>
+
+<ResponseField name="last" type="boolean">
+  `true` if this is the last page.
+</ResponseField>
+
+<ResponseField name="empty" type="boolean">
+  `true` if the page contains no elements.
+</ResponseField>
+
+### Response codes
+
+| Code | Description |
+|------|-------------|
+| `200` | OK — paginated list returned |
+| `400` | Bad request |
+| `401` | Unauthorized |
+| `403` | Forbidden |
+| `404` | Not found |
+| `405` | Method not allowed |
+| `500` | Internal server error |
+
+### Example
+
+```bash
+curl --request GET \
+  --url 'https://<host>/paper-channel-bo/v1/tenders?page=0&size=10' \
+  --header 'x-api-key: <your-api-key>'
+```
+
+---
+
+## Get tender details
+
+<Badge color="blue">GET</Badge> `/paper-channel-bo/v1/tenders/{tenderCode}`
+
+Returns the details of a single tender identified by its code.
+
+### Path parameters
+
+<ParamField path="tenderCode" type="string" required>
+  The unique code of the tender to retrieve.
+</ParamField>
+
+### Response
+
+<ResponseField name="result" type="boolean">
+  `true` when the operation succeeded.
+</ResponseField>
+
+<ResponseField name="code" type="number">
+  Return code. `0` = OK, `99` = KO, other values indicate specific errors.
+</ResponseField>
+
+<ResponseField name="tender" type="object" required>
+  The requested tender.
+  <Expandable title="TenderDTO properties">
+    <ResponseField name="code" type="string" required>
+      Unique tender code.
+    </ResponseField>
+    <ResponseField name="name" type="string" required>
+      Human-readable tender name.
+    </ResponseField>
+    <ResponseField name="startDate" type="string" required>
+      Tender start date (`YYYY-MM-DD`).
+    </ResponseField>
+    <ResponseField name="endDate" type="string" required>
+      Tender end date (`YYYY-MM-DD`).
+    </ResponseField>
+    <ResponseField name="status" type="string" required>
+      Tender status: `CREATED`, `VALIDATED`, `IN_PROGRESS`, or `ENDED`.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Response codes
+
+| Code | Description |
+|------|-------------|
+| `200` | OK |
+| `400` | Bad request |
+| `401` | Unauthorized |
+| `403` | Forbidden |
+| `404` | Tender not found |
+| `405` | Method not allowed |
+| `500` | Internal server error |
+
+### Example
+
+```bash
+curl --request GET \
+  --url 'https://<host>/paper-channel-bo/v1/tenders/AGD-2023-TE' \
+  --header 'x-api-key: <your-api-key>'
+```
+
+---
+
+## Create or update a tender
+
+<Badge color="green">POST</Badge> `/paper-channel-bo/v1/tender`
+
+Creates a new tender or updates an existing one. Requires the `tender-write` permission.
+
+### Request body
+
+<ParamField body="code" type="string">
+  Unique tender code. If omitted, a code is generated automatically.
+</ParamField>
+
+<ParamField body="name" type="string" required>
+  Human-readable tender name.
+</ParamField>
+
+<ParamField body="startDate" type="string" required>
+  Tender start date in ISO 8601 date format (`YYYY-MM-DD`).
+</ParamField>
+
+<ParamField body="endDate" type="string" required>
+  Tender end date in ISO 8601 date format (`YYYY-MM-DD`).
+</ParamField>
+
+### Response
+
+<ResponseField name="result" type="boolean">
+  `true` when the operation succeeded.
+</ResponseField>
+
+<ResponseField name="code" type="number">
+  Return code. `0` = OK, `99` = KO.
+</ResponseField>
+
+<ResponseField name="tender" type="object" required>
+  The created or updated tender.
+  <Expandable title="TenderDTO properties">
+    <ResponseField name="code" type="string" required>
+      Unique tender code.
+    </ResponseField>
+    <ResponseField name="name" type="string" required>
+      Tender name.
+    </ResponseField>
+    <ResponseField name="startDate" type="string" required>
+      Start date (`YYYY-MM-DD`).
+    </ResponseField>
+    <ResponseField name="endDate" type="string" required>
+      End date (`YYYY-MM-DD`).
+    </ResponseField>
+    <ResponseField name="status" type="string" required>
+      Tender status.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Response codes
+
+| Code | Description |
+|------|-------------|
+| `200` | OK — tender created or updated |
+| `400` | Bad request |
+| `401` | Unauthorized |
+| `403` | Forbidden |
+| `404` | Not found |
+| `405` | Method not allowed |
+| `500` | Internal server error |
+
+### Example
+
+```bash
+curl --request POST \
+  --url 'https://<host>/paper-channel-bo/v1/tender' \
+  --header 'x-api-key: <your-api-key>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "code": "AGD-2024-TE",
+    "name": "Gara 2024",
+    "startDate": "2024-01-01",
+    "endDate": "2024-12-31"
+  }'
+```
+
+---
+
+## Update tender status
+
+<Badge color="orange">PUT</Badge> `/paper-channel-bo/v1/tender/{tenderCode}`
+
+Updates the status of an existing tender. Requires the `tender-write` permission.
+
+<Warning>
+  Only `CREATED` and `VALIDATED` statuses can be set through this endpoint. The `IN_PROGRESS` and `ENDED` statuses are managed internally by the system.
+</Warning>
+
+### Path parameters
+
+<ParamField path="tenderCode" type="string" required>
+  The unique code of the tender whose status you want to update.
+</ParamField>
+
+### Request body
+
+<ParamField body="statusCode" type="string">
+  New status for the tender. One of `CREATED`, `VALIDATED`.
+</ParamField>
+
+### Response
+
+<ResponseField name="result" type="boolean">
+  `true` when the status update succeeded.
+</ResponseField>
+
+<ResponseField name="code" type="number">
+  Return code. `0` = OK, `99` = KO.
+</ResponseField>
+
+<ResponseField name="tender" type="object" required>
+  The updated tender with its new status.
+  <Expandable title="TenderDTO properties">
+    <ResponseField name="code" type="string" required>
+      Unique tender code.
+    </ResponseField>
+    <ResponseField name="name" type="string" required>
+      Tender name.
+    </ResponseField>
+    <ResponseField name="startDate" type="string" required>
+      Start date (`YYYY-MM-DD`).
+    </ResponseField>
+    <ResponseField name="endDate" type="string" required>
+      End date (`YYYY-MM-DD`).
+    </ResponseField>
+    <ResponseField name="status" type="string" required>
+      New tender status.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Response codes
+
+| Code | Description |
+|------|-------------|
+| `200` | OK — status updated |
+| `400` | Bad request |
+| `401` | Unauthorized |
+| `403` | Forbidden |
+| `404` | Tender not found |
+| `405` | Method not allowed |
+| `500` | Internal server error |
+
+### Example
+
+```bash
+curl --request PUT \
+  --url 'https://<host>/paper-channel-bo/v1/tender/AGD-2024-TE' \
+  --header 'x-api-key: <your-api-key>' \
+  --header 'Content-Type: application/json' \
+  --data '{"statusCode": "VALIDATED"}'
+```
+
+---
+
+## Delete a tender
+
+<Badge color="red">DELETE</Badge> `/paper-channel-bo/v1/tender/{tenderCode}`
+
+Permanently deletes a tender and its associated data. Requires the `tender-write` permission.
+
+<Warning>
+  Deletion is irreversible. All delivery drivers and costs associated with this tender will also be removed.
+</Warning>
+
+### Path parameters
+
+<ParamField path="tenderCode" type="string" required>
+  The unique code of the tender to delete.
+</ParamField>
+
+### Response codes
+
+| Code | Description |
+|------|-------------|
+| `200` | Tender deleted successfully |
+
+### Example
+
+```bash
+curl --request DELETE \
+  --url 'https://<host>/paper-channel-bo/v1/tender/AGD-2024-TE' \
+  --header 'x-api-key: <your-api-key>'
+```
+
+---
+
+## Download tenders file
+
+<Badge color="blue">GET</Badge> `/paper-channel-bo/v1/delivery-tender/file-download`
+
+Downloads the tenders list as a file. The response may include a pre-generated file or a retry indicator if the file is still being prepared.
+
+### Query parameters
+
+<ParamField query="tenderCode" type="string">
+  Filter the download to a specific tender code.
+</ParamField>
+
+<ParamField query="uuid" type="string">
+  UUID of a previously requested file download to poll its status.
+</ParamField>
+
+### Response
+
+<ResponseField name="data" type="string">
+  Base64-encoded file content. Present when the file is ready (`status: UPLOADED`).
+</ResponseField>
+
+<ResponseField name="retryAfter" type="integer">
+  Seconds to wait before polling again. Present when `status` is `UPLOADING`.
+</ResponseField>
+
+<ResponseField name="uuid" type="string">
+  File download UUID to use in subsequent polling requests. Maximum 32 characters.
+</ResponseField>
+
+<ResponseField name="status" type="string">
+  File preparation status. One of `UPLOADING`, `UPLOADED`.
+</ResponseField>
+
+### Response codes
+
+| Code | Description |
+|------|-------------|
+| `200` | OK |
+| `400` | Bad request |
+| `401` | Unauthorized |
+| `403` | Forbidden |
+| `404` | Not found |
+| `405` | Method not allowed |
+| `500` | Internal server error |
+
+### Example
+
+<CodeGroup>
+
+```bash Request download
+curl --request GET \
+  --url 'https://<host>/paper-channel-bo/v1/delivery-tender/file-download?tenderCode=AGD-2024-TE' \
+  --header 'x-api-key: <your-api-key>'
+```
+
+```bash Poll with UUID
+curl --request GET \
+  --url 'https://<host>/paper-channel-bo/v1/delivery-tender/file-download?uuid=A12C34D56789E0' \
+  --header 'x-api-key: <your-api-key>'
+```
+
+</CodeGroup>

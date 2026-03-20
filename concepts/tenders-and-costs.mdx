@@ -1,0 +1,172 @@
+---
+title: "Tenders and costs"
+description: "How pn-paper-channel models procurement contracts (tenders), delivery drivers, and postal cost calculations."
+---
+
+A **tender** (*gara d'appalto*) is a procurement contract between PagoPA and one or more postal operators. It defines which operators can deliver which postal products, at what price, to which geographic zones, during a specific validity period. Every shipment cost calculation in pn-paper-channel traces back to an active tender.
+
+---
+
+## Tender lifecycle
+
+A `PnTender` record can be in one of three effective states, computed at runtime by `PnTender.getActualStatus()`:
+
+| Status | Meaning |
+|--------|--------|
+| `CREATED` | Tender created but not yet validated |
+| `VALIDATED` | Tender validated; becomes `IN_PROGRESS` when `now` is between `startDate` and `endDate` |
+| `IN_PROGRESS` | Currently active — used for cost lookups |
+| `ENDED` | `endDate` is in the past — no longer used for new shipments |
+
+<Info>
+Only one tender should be `IN_PROGRESS` at a time for a given product and geographic zone. The system picks the active tender during the Prepare phase via `PaperTenderService.getSimplifiedCost()`.
+</Info>
+
+### PnTender entity
+
+`PnTender` is stored in DynamoDB with `tenderCode` as the partition key.
+
+| DynamoDB attribute | Java field | Description |
+|--------------------|------------|-------------|
+| `tenderCode` | `tenderCode` | Unique tender identifier (PK) |
+| `description` | `description` | Human-readable description |
+| `statusType` | `status` | `CREATED`, `VALIDATED`, `IN_PROGRESS`, or `ENDED` |
+| `startDate` | `startDate` | Tender validity start (Instant) |
+| `endDate` | `endDate` | Tender validity end (Instant) |
+| `author` | `author` | Author of the tender record |
+| `date` | `date` | Creation timestamp |
+
+---
+
+## Delivery drivers
+
+A `PnDeliveryDriver` represents a postal operator (recapitista) assigned to a tender. One tender can have multiple delivery drivers — for example, a national carrier and regional sub-carriers.
+
+### FSU vs. non-FSU
+
+The `fsu` boolean flag on both `PnDeliveryDriver` and `PnCost` distinguishes the two carrier types:
+
+<CardGroup cols={2}>
+  <Card title="FSU (Fornitore del Servizio Universale)" icon="building-columns">
+    The national carrier obliged by law to provide universal postal service. FSU rates apply when no non-FSU operator covers a given zone.
+  </Card>
+  <Card title="Non-FSU" icon="truck">
+    Private operators that may cover specific geographic zones. Non-FSU rates are used when available and the zone is within their coverage.
+  </Card>
+</CardGroup>
+
+### PnDeliveryDriver entity
+
+`PnDeliveryDriver` is stored in DynamoDB with `tenderCode` as the partition key and `taxId` as the sort key. A secondary index (`tender-index`) supports lookups by tender.
+
+| DynamoDB attribute | Java field | Description |
+|--------------------|------------|-------------|
+| `tenderCode` | `tenderCode` | Parent tender identifier (PK) |
+| `taxId` | `taxId` | VAT / tax identifier (SK) |
+| `uniqueCode` | `uniqueCode` | Internal unique driver code |
+| `denomination` | `denomination` | Legal name of the operator |
+| `businessName` | `businessName` | Trading name |
+| `fsu` | `fsu` | `true` if this is the national carrier (FSU) |
+| `pec` | `pec` | Certified email address |
+| `registeredOffice` | `registeredOffice` | Registered office address |
+
+---
+
+## Cost model
+
+Shipping costs are stored in `PnCost` records. Each record defines costs for a combination of:
+
+- **Delivery driver** (`deliveryDriverCode`) — the operator being priced
+- **Postal product** (`productType`) — the service class
+- **Geographic zone** (`zone`) — the delivery area classification
+- **CAP list** (`cap`) — the postal codes covered by this cost record
+
+### Postal products
+
+| Code | Full name | Description |
+|------|-----------|-------------|
+| `AR` | Raccomandata con Ricevuta di Ritorno | Registered mail with return receipt |
+| `RS` | Raccomandata Semplice | Simple registered mail |
+| `890` | Legge 890/1982 | Judicial registered mail (law 890/1982) |
+| `RIR` | Raccomandata Internazionale con Ricevuta di Ritorno | International registered mail with receipt |
+| `RIS` | Raccomandata Internazionale Semplice | International simple registered mail |
+
+### Weight-based pricing tiers
+
+Each `PnCost` record stores a base price and up to six weight-bracket prices. The correct price is selected based on the total letter weight (grams):
+
+| DynamoDB attribute | Weight bracket | Description |
+|--------------------|----------------|-------------|
+| `basePrice` | 0 – 20 g | Base price |
+| `basePrice50` | 21 – 50 g | Price up to 50 g |
+| `basePrice100` | 51 – 100 g | Price up to 100 g |
+| `basePrice250` | 101 – 250 g | Price up to 250 g |
+| `basePrice350` | 251 – 350 g | Price up to 350 g |
+| `basePrice1000` | 351 – 1000 g | Price up to 1000 g |
+| `basePrice2000` | 1001 – 2000 g | Price up to 2000 g |
+| `pagePrice` | per page | Per-page surcharge |
+
+The `cost-rounding-mode` property (default `HALF_UP`) controls how calculated costs are rounded.
+
+### PnCost entity
+
+`PnCost` is stored in DynamoDB with `driverCode` as the partition key and `uuidCode` as the sort key. A secondary index (`tender-index`) on `tenderCode` supports cost lookups by tender.
+
+| DynamoDB attribute | Java field | Description |
+|--------------------|------------|-------------|
+| `driverCode` | `deliveryDriverCode` | Delivery driver identifier (PK) |
+| `uuidCode` | `uuid` | Unique cost record identifier (SK) |
+| `tenderCode` | `tenderCode` | Parent tender (GSI PK) |
+| `productType` | `productType` | Postal product (`AR`, `RS`, `890`, etc.) |
+| `zoneType` | `zone` | Delivery zone identifier |
+| `cap` | `cap` | List of postal codes in this zone |
+| `fsu` | `fsu` | Whether this is an FSU cost record |
+
+---
+
+## GeoKey concept
+
+A **GeoKey** maps a specific postal code (CAP) and product combination to a delivery zone and driver. `PnPaperChannelGeoKey` holds this mapping and is used during the cost lookup step in phase 1 of the Prepare flow.
+
+The composite partition key `tenderProductGeokey` is constructed as:
+
+```
+tenderId#product#geokey
+```
+
+For example: `TENDER-2024#AR#00100`
+
+### PnPaperChannelGeoKey entity
+
+| DynamoDB attribute | Java field | Description |
+|--------------------|------------|-------------|
+| `tenderProductGeokey` | `tenderProductGeokey` | Composite PK (`tenderId#product#geokey`) |
+| `activationDate` | `activationDate` | Sort key — when the mapping became active |
+| `tenderId` | `tenderId` | Parent tender identifier |
+| `product` | `product` | Postal product code |
+| `geokey` | `geokey` | Postal code or country code |
+| `lot` | `lot` | Lot number within the tender |
+| `zone` | `zone` | Mapped delivery zone |
+| `coverFlag` | `coverFlag` | Whether the zone is covered by the driver |
+| `dismissed` | `dismissed` | `true` if this mapping is no longer active |
+
+---
+
+## DynamoDB entity summary
+
+| Entity | Table | Partition key | Purpose |
+|--------|-------|---------------|---------|
+| `PnTender` | `TenderDynamoTable` | `tenderCode` | Procurement contract metadata and validity period |
+| `PnDeliveryDriver` | `DeliveryDriverDynamoTable` | `tenderCode` | Postal operator assigned to a tender |
+| `PnCost` | `CostDynamoTable` | `driverCode` | Weight-based cost per driver, product, and zone |
+| `PnPaperChannelGeoKey` | `PaperChannelGeoKeyTable` | `tenderProductGeokey` | Maps CAP + product to a zone and delivery driver |
+
+---
+
+## Domestic vs. international delivery
+
+The `Utility.isNational()` helper checks the `country` field of the resolved address. When a delivery is **domestic** (Italy), phase 1 of the Prepare flow looks up the cost from the active tender using the postal code (CAP). When the delivery is **international**, the request is forwarded to the phase-2 queue, which handles attachment processing separately and uses country-code–based zone lookups.
+
+<Warning>
+International deliveries use the destination country code as the geokey instead of a CAP. Make sure your tender configuration includes `PnCost` records for each destination country you intend to serve.
+</Warning>

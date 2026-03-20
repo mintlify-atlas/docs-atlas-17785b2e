@@ -1,0 +1,147 @@
+---
+title: "Address Manager"
+description: "How Paper Channel normalises and deduplicates postal addresses through pn-address-manager during the prepare flow."
+---
+
+## Overview
+
+**pn-address-manager** provides address normalisation and deduplication services. Paper Channel calls Address Manager during the **prepare phase** whenever it needs to compare two addresses (e.g., a first-attempt postman address versus a second-attempt National Registry address) and obtain a normalised canonical form.
+
+The core operation is `deduplicates`, which takes two addresses, determines whether they are equivalent, and returns a normalised version of the target address.
+
+## When Paper Channel calls Address Manager
+
+Address Manager is invoked from `SecondAttemptFlowService.handleSecondAttempt(...)` — the abstract base class for all second-attempt prepare flows. Concrete subclasses include the postman flow and the National Registry flow.
+
+The call sequence is:
+
+```
+SecondAttemptFlowService.handleSecondAttempt(pnDeliveryRequest, secondAttemptAddress, firstAttemptAddress)
+  └─▶ callDeduplica(correlationId, ...)
+        └─▶ AddressManagerClient.deduplicates(correlationId, base, target)
+              └─▶ DeduplicatesAddressServiceApi.deduplicates(cxId, apiKey, requestDto)
+  ├─▶ checkAndHandleErrors(...)       — inspect DeduplicatesResponseDto.error
+  ├─▶ checkAndHandleSameAddresses(...) — inspect DeduplicatesResponseDto.equalityResult
+  └─▶ checkAndParseNormalizedAddress(...) — extract normalizedAddress
+```
+
+## Client interface
+
+```java
+// AddressManagerClient.java
+public interface AddressManagerClient {
+    Mono<DeduplicatesResponseDto> deduplicates(
+        String correlationId,
+        Address base,
+        Address target
+    );
+}
+```
+
+## Implementation — `AddressManagerClientImpl`
+
+```java
+// AddressManagerClientImpl.java
+public Mono<DeduplicatesResponseDto> deduplicates(
+    String correlationId,
+    Address base,
+    Address target
+) {
+    DeduplicatesRequestDto requestDto = new DeduplicatesRequestDto();
+    requestDto.setBaseAddress(AddressMapper.toAnalogAddressManager(base));
+    requestDto.setTargetAddress(AddressMapper.toAnalogAddressManager(target));
+    requestDto.setCorrelationId(correlationId);
+    return this.apiService.deduplicates(
+            this.pnPaperChannelConfig.getAddressManagerCxId(),
+            this.pnPaperChannelConfig.getAddressManagerApiKey(),
+            requestDto
+        )
+        .retryWhen(
+            Retry.backoff(2, Duration.ofMillis(500))
+                .filter(t -> t instanceof TimeoutException || t instanceof ConnectException)
+        );
+}
+```
+
+- Calls **`DeduplicatesAddressServiceApi.deduplicates`** with `cxId` and `apiKey` headers.
+- Retries up to **2 times** with **500 ms** backoff on transient `TimeoutException` or `ConnectException`.
+- Maps both addresses via `AddressMapper.toAnalogAddressManager(...)` before sending.
+
+## Request fields — `DeduplicatesRequestDto`
+
+<ParamField body="correlationId" type="string" required>
+  Correlation identifier for tracing the request across services.
+</ParamField>
+
+<ParamField body="baseAddress" type="object" required>
+  The reference address (first-attempt address). Mapped from `Address` via `AddressMapper.toAnalogAddressManager`.
+</ParamField>
+
+<ParamField body="targetAddress" type="object" required>
+  The candidate address to normalise and compare (second-attempt address).
+</ParamField>
+
+## Response fields — `DeduplicatesResponseDto`
+
+<ResponseField name="normalizedAddress" type="AnalogAddressDto">
+  The normalised canonical form of the target address. `null` if Address Manager could not normalise the address.
+</ResponseField>
+
+<ResponseField name="equalityResult" type="boolean">
+  `true` if the base and target addresses are considered equivalent after normalisation.
+</ResponseField>
+
+<ResponseField name="error" type="string">
+  An error code string if normalisation failed. Known codes are defined in `DeduplicateErrorConst`.
+</ResponseField>
+
+## Error codes — `DeduplicateErrorConst`
+
+| Code | Meaning | `continueFlow` flag |
+|------|---------|---------------------|
+| `PNADDR001` | Address differs after normalisation — variant 1 | Controlled by `pn.paper-channel.pnaddr001continue-flow` (default: `true`) |
+| `PNADDR002` | Address differs after normalisation — variant 2 | Controlled by `pn.paper-channel.pnaddr002continue-flow` (default: `false`) |
+| `PNADDR003` | Address differs after normalisation — variant 3 | Always stops the flow (`continueFlow = false`) |
+| `PNADDR999` | Unrecoverable Address Manager error | Throws `PnAddressFlowException(ADDRESS_MANAGER_ERROR)` |
+
+When `continueFlow` is `true` for an error code, the prepare flow continues using the original first-attempt address (via `throwExceptionToContinueFlowAfterError`). When `false`, the flow stops and a `StopFlowSecondAttemptException` is thrown with the error code and geokey.
+
+```java
+// SecondAttemptFlowService.java
+if (PNADDR001.equals(errorCode)) {
+    isContinueFlow = config.isPnaddr001continueFlow();
+} else if (PNADDR002.equals(errorCode)) {
+    isContinueFlow = config.isPnaddr002continueFlow();
+} else { // PNADDR003
+    isContinueFlow = false;
+}
+```
+
+<Note>
+  If `normalizedAddress` is `null` in the response, Paper Channel throws `RESPONSE_NULL_FROM_DEDUPLICATION`. This is treated as a fatal error — the prepare flow cannot continue without a valid normalised address.
+</Note>
+
+## Configuration
+
+| Property | Description | Example |
+|----------|-------------|--------|
+| `pn.paper-channel.client-address-manager-basepath` | Base URL of the Address Manager service | `http://localhost:1080` |
+| `pn.paper-channel.address-manager-cx-id` | Client identity header (`x-pagopa-pn-cx-id`) | `pn-paper-channel` |
+| `pn.paper-channel.address-manager-api-key` | API key header for Address Manager | `_` |
+| `pn.paper-channel.attempt-queue-address-manager` | Max SQS consumer retry attempts | `3` |
+| `pn.paper-channel.pnaddr001continue-flow` | Whether `PNADDR001` allows the flow to continue | `true` |
+| `pn.paper-channel.pnaddr002continue-flow` | Whether `PNADDR002` allows the flow to continue | `false` |
+
+## Error handling
+
+| Exception | Cause | Behaviour |
+|-----------|-------|-----------|
+| `ADDRESS_MANAGER_ERROR` (via `PnAddressFlowException`) | `PNADDR999` error code in response, or any unrecoverable exception from `deduplicates` | Propagated upstream; prepare flow fails |
+| `RESPONSE_NULL_FROM_DEDUPLICATION` | `normalizedAddress` is `null` in response | Fatal — prepare flow terminates |
+| `RESPONSE_ERROR_NOT_HANDLED_FROM_DEDUPLICATION` | `error` code is not `PNADDR001/002/003/999` | `PnGenericException` thrown |
+| `StopFlowSecondAttemptException` | `PNADDR002` or `PNADDR003` with `continueFlow = false` | Flow stops; outcome reported to Delivery Push |
+| `TimeoutException` / `ConnectException` | Transient connectivity issue | Retried 2 times with 500 ms backoff; `PnAddressFlowException` thrown if all fail |
+
+<Warning>
+  Setting `pn.paper-channel.pnaddr002continue-flow=true` in production will cause Paper Channel to proceed with the first-attempt address when normalisation returns a `PNADDR002` error, potentially delivering to an unverified address. Change this setting only after understanding the legal implications.
+</Warning>

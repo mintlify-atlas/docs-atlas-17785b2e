@@ -1,0 +1,606 @@
+---
+title: 'Tender API Lambda'
+description: 'Invoke the pn-paper-channel-tenderAPILambda function to query tenders, costs, geokeys, and delivery drivers directly via AWS Lambda.'
+sidebarTitle: 'Tender API Lambda'
+icon: 'bolt'
+---
+
+The `pn-paper-channel-tenderAPILambda` Lambda function provides read-only access to pn-paper-channel data without going through the REST back-office API. You invoke it directly using the AWS SDK or CLI, passing a JSON payload that specifies an `operation` and its parameters.
+
+<Info>
+  Use this Lambda when you need programmatic or internal access to tender data from within the AWS ecosystem (e.g., from other Lambda functions, scripts, or automation pipelines). For back-office user-facing operations and write access, use the [back-office REST API](/api/backoffice/tenders) instead.
+</Info>
+
+## Function name
+
+```
+pn-paper-channel-tenderAPILambda
+```
+
+Replace `X` in the AWS SSO profile `sso_pn-core-X` with the appropriate environment identifier (e.g., `dev`, `uat`, `prod`).
+
+## Invocation pattern
+
+All operations share the same invocation pattern. Set `operation` in the payload to select which operation to run.
+
+```bash
+aws lambda \
+  --profile sso_pn-core-X \
+  invoke \
+  --function-name pn-paper-channel-tenderAPILambda \
+  --payload '<payload-json>' \
+  response.json
+```
+
+<Note>
+  The `--payload` value must be a JSON string. On some systems you may need to base64-encode it: `--payload $(echo '<json>' | base64)`.
+</Note>
+
+---
+
+## Operations
+
+<AccordionGroup>
+
+<Accordion title="GET_TENDERS — list all tenders">
+
+Returns a paginated list of tenders. You can narrow results with an optional date range filter.
+
+### Payload
+
+<ParamField body="operation" type="string" required>
+  Must be `"GET_TENDERS"`.
+</ParamField>
+
+<ParamField body="page" type="number" required>
+  Zero-based page number to retrieve (integer).
+</ParamField>
+
+<ParamField body="size" type="number" required>
+  Number of items per page (integer).
+</ParamField>
+
+<ParamField body="from" type="string">
+  Start of the date range filter. ISO 8601 UTC format, e.g. `2024-01-01T08:00:00.000Z`.
+</ParamField>
+
+<ParamField body="to" type="string">
+  End of the date range filter. ISO 8601 UTC format, e.g. `2024-12-31T23:59:59.999Z`.
+</ParamField>
+
+### Response
+
+<ResponseField name="statusCode" type="number" required>
+  `200` on success, `400` on input validation error.
+</ResponseField>
+
+<ResponseField name="description" type="string" required>
+  Human-readable description of the result.
+</ResponseField>
+
+<ResponseField name="content" type="PaperChannelTender[]">
+  Paginated list of tender objects. Empty array when no tenders match the filter.
+  <Expandable title="PaperChannelTender properties">
+    <ResponseField name="tenderId" type="string">
+      Unique tender identifier.
+    </ResponseField>
+    <ResponseField name="name" type="string">
+      Human-readable tender name.
+    </ResponseField>
+    <ResponseField name="activationDate" type="string">
+      Tender activation date. ISO 8601 UTC format.
+    </ResponseField>
+    <ResponseField name="vat" type="number">
+      VAT percentage (integer).
+    </ResponseField>
+    <ResponseField name="nonDeductibleVat" type="number">
+      Non-deductible VAT percentage (integer).
+    </ResponseField>
+    <ResponseField name="pagePrice" type="number">
+      Price per page (float).
+    </ResponseField>
+    <ResponseField name="basePriceAR" type="number">
+      Base price for AR product (float).
+    </ResponseField>
+    <ResponseField name="basePriceRS" type="number">
+      Base price for RS product (float).
+    </ResponseField>
+    <ResponseField name="basePrice890" type="number">
+      Base price for 890 product (float).
+    </ResponseField>
+    <ResponseField name="fee" type="number">
+      Fee amount (float).
+    </ResponseField>
+    <ResponseField name="active" type="boolean">
+      `true` if the tender is currently active.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      Record creation timestamp. ISO 8601 UTC format.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Status codes
+
+| Code | Description |
+|------|-------------|
+| `200` | Tenders filtered by the provided query parameters |
+| `400` | Input data format error |
+
+### AWS CLI example
+
+```bash
+aws lambda \
+  --profile sso_pn-core-X \
+  invoke \
+  --function-name pn-paper-channel-tenderAPILambda \
+  --payload '{"operation":"GET_TENDERS","page":0,"size":10,"from":"2024-01-01T00:00:00.000Z","to":"2024-12-31T23:59:59.999Z"}' \
+  response.json
+```
+
+</Accordion>
+
+<Accordion title="GET_TENDER_ACTIVE — get the currently active tender">
+
+Returns the single tender that is currently active. Returns `404` if no active tender exists.
+
+### Payload
+
+<ParamField body="operation" type="string" required>
+  Must be `"GET_TENDER_ACTIVE"`.
+</ParamField>
+
+### Response
+
+<ResponseField name="statusCode" type="number" required>
+  `200` on success, `400` on input error, `404` if no active tender is found.
+</ResponseField>
+
+<ResponseField name="description" type="string" required>
+  Human-readable description of the result.
+</ResponseField>
+
+<ResponseField name="content" type="object">
+  The currently active tender.
+  <Expandable title="PaperChannelTender properties">
+    <ResponseField name="tenderId" type="string">
+      Unique tender identifier.
+    </ResponseField>
+    <ResponseField name="name" type="string">
+      Human-readable tender name.
+    </ResponseField>
+    <ResponseField name="activationDate" type="string">
+      Tender activation date. ISO 8601 UTC format.
+    </ResponseField>
+    <ResponseField name="vat" type="number">
+      VAT percentage (integer).
+    </ResponseField>
+    <ResponseField name="nonDeductibleVat" type="number">
+      Non-deductible VAT percentage (integer).
+    </ResponseField>
+    <ResponseField name="pagePrice" type="number">
+      Price per page (float).
+    </ResponseField>
+    <ResponseField name="basePriceAR" type="number">
+      Base price for AR product (float).
+    </ResponseField>
+    <ResponseField name="basePriceRS" type="number">
+      Base price for RS product (float).
+    </ResponseField>
+    <ResponseField name="basePrice890" type="number">
+      Base price for 890 product (float).
+    </ResponseField>
+    <ResponseField name="fee" type="number">
+      Fee amount (float).
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      Record creation timestamp. ISO 8601 UTC format.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Status codes
+
+| Code | Description |
+|------|-------------|
+| `200` | Currently active tender returned |
+| `400` | Input data format error |
+| `404` | No active tender found |
+
+### AWS CLI example
+
+```bash
+aws lambda \
+  --profile sso_pn-core-X \
+  invoke \
+  --function-name pn-paper-channel-tenderAPILambda \
+  --payload '{"operation":"GET_TENDER_ACTIVE"}' \
+  response.json
+```
+
+</Accordion>
+
+<Accordion title="GET_COSTS — list costs for a tender">
+
+Returns all costs associated with a tender. You can filter by product, lot, zone, or delivery driver.
+
+### Payload
+
+<ParamField body="operation" type="string" required>
+  Must be `"GET_COSTS"`.
+</ParamField>
+
+<ParamField body="tenderId" type="string" required>
+  Unique identifier of the tender whose costs you want to retrieve.
+</ParamField>
+
+<ParamField body="product" type="string">
+  Filter by product type (e.g., `AR`, `RS`, `890`).
+</ParamField>
+
+<ParamField body="lot" type="string">
+  Filter by lot identifier.
+</ParamField>
+
+<ParamField body="zone" type="string">
+  Filter by delivery zone.
+</ParamField>
+
+<ParamField body="deliveryDriverId" type="string">
+  Filter by delivery driver identifier.
+</ParamField>
+
+### Response
+
+<ResponseField name="statusCode" type="number" required>
+  `200` on success, `400` on input error, `404` if the tender is not found.
+</ResponseField>
+
+<ResponseField name="description" type="string" required>
+  Human-readable description of the result.
+</ResponseField>
+
+<ResponseField name="content" type="PaperChannelTenderCosts[]">
+  List of cost records matching the filter.
+  <Expandable title="PaperChannelTenderCosts properties">
+    <ResponseField name="tenderId" type="string">
+      Tender identifier.
+    </ResponseField>
+    <ResponseField name="productLotZone" type="string">
+      Composite key combining product, lot, and zone.
+    </ResponseField>
+    <ResponseField name="product" type="string">
+      Product type (`AR`, `RS`, or `890`).
+    </ResponseField>
+    <ResponseField name="lot" type="string">
+      Lot identifier.
+    </ResponseField>
+    <ResponseField name="zone" type="string">
+      Delivery zone.
+    </ResponseField>
+    <ResponseField name="deliveryDriverName" type="string">
+      Business name of the delivery driver.
+    </ResponseField>
+    <ResponseField name="deliveryDriverId" type="string">
+      Delivery driver identifier.
+    </ResponseField>
+    <ResponseField name="dematerializationCost" type="number">
+      Dematerialization cost amount.
+    </ResponseField>
+    <ResponseField name="rangedCosts" type="PaperChannelTenderCostsRange[]">
+      Weight-based cost brackets for this record.
+      <Expandable title="PaperChannelTenderCostsRange properties">
+        <ResponseField name="cost" type="number">
+          Cost in euros for this weight range.
+        </ResponseField>
+        <ResponseField name="minWeight" type="number">
+          Minimum weight in grams for this bracket.
+        </ResponseField>
+        <ResponseField name="maxWeight" type="number">
+          Maximum weight in grams for this bracket.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      Record creation timestamp. ISO 8601 UTC format.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Status codes
+
+| Code | Description |
+|------|-------------|
+| `200` | Costs associated with the tender ID |
+| `400` | Input data format error |
+| `404` | Tender not found |
+
+### AWS CLI example
+
+```bash
+aws lambda \
+  --profile sso_pn-core-X \
+  invoke \
+  --function-name pn-paper-channel-tenderAPILambda \
+  --payload '{"operation":"GET_COSTS","tenderId":"tender-abc-123","product":"AR"}' \
+  response.json
+```
+
+</Accordion>
+
+<Accordion title="GET_COST — get a specific cost by tender, product, and geokey">
+
+Returns a single cost record identified by tender ID, product type, and geokey.
+
+### Payload
+
+<ParamField body="operation" type="string" required>
+  Must be `"GET_COST"`.
+</ParamField>
+
+<ParamField body="tenderId" type="string" required>
+  Unique identifier of the tender.
+</ParamField>
+
+<ParamField body="product" type="string" required>
+  Product type (e.g., `AR`, `RS`, `890`).
+</ParamField>
+
+<ParamField body="geokey" type="string" required>
+  Geographic key identifying the delivery area (CAP code or international zone).
+</ParamField>
+
+### Response
+
+<ResponseField name="statusCode" type="number" required>
+  `200` on success, `400` on input error, `404` if the tender or geokey is not found.
+</ResponseField>
+
+<ResponseField name="description" type="string" required>
+  Human-readable description of the result.
+</ResponseField>
+
+<ResponseField name="content" type="object">
+  The matching cost record.
+  <Expandable title="PaperChannelTenderCosts properties">
+    <ResponseField name="tenderId" type="string">
+      Tender identifier.
+    </ResponseField>
+    <ResponseField name="productLotZone" type="string">
+      Composite key combining product, lot, and zone.
+    </ResponseField>
+    <ResponseField name="product" type="string">
+      Product type.
+    </ResponseField>
+    <ResponseField name="lot" type="string">
+      Lot identifier.
+    </ResponseField>
+    <ResponseField name="zone" type="string">
+      Delivery zone.
+    </ResponseField>
+    <ResponseField name="deliveryDriverName" type="string">
+      Business name of the delivery driver.
+    </ResponseField>
+    <ResponseField name="deliveryDriverId" type="string">
+      Delivery driver identifier.
+    </ResponseField>
+    <ResponseField name="dematerializationCost" type="number">
+      Dematerialization cost amount.
+    </ResponseField>
+    <ResponseField name="rangedCosts" type="PaperChannelTenderCostsRange[]">
+      Weight-based cost brackets.
+      <Expandable title="PaperChannelTenderCostsRange properties">
+        <ResponseField name="cost" type="number">
+          Cost in euros for this weight range.
+        </ResponseField>
+        <ResponseField name="minWeight" type="number">
+          Minimum weight in grams.
+        </ResponseField>
+        <ResponseField name="maxWeight" type="number">
+          Maximum weight in grams.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      Record creation timestamp. ISO 8601 UTC format.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Status codes
+
+| Code | Description |
+|------|-------------|
+| `200` | Cost for the specified tender, product, and geokey |
+| `400` | Input data format error |
+| `404` | Tender or geokey not found |
+
+### AWS CLI example
+
+```bash
+aws lambda \
+  --profile sso_pn-core-X \
+  invoke \
+  --function-name pn-paper-channel-tenderAPILambda \
+  --payload '{"operation":"GET_COST","tenderId":"tender-abc-123","product":"AR","geokey":"00100"}' \
+  response.json
+```
+
+</Accordion>
+
+<Accordion title="GET_GEOKEY — get versions of a specific geokey">
+
+Returns all historical versions of a geokey for a given tender and product combination. This is useful for auditing coverage changes over time.
+
+### Payload
+
+<ParamField body="operation" type="string" required>
+  Must be `"GET_GEOKEY"`.
+</ParamField>
+
+<ParamField body="tenderId" type="string" required>
+  Unique identifier of the tender.
+</ParamField>
+
+<ParamField body="product" type="string" required>
+  Product type (e.g., `AR`, `RS`, `890`).
+</ParamField>
+
+<ParamField body="geokey" type="string" required>
+  Geographic key to look up (CAP code or international zone identifier).
+</ParamField>
+
+### Response
+
+<ResponseField name="statusCode" type="number" required>
+  `200` on success, `400` on input error.
+</ResponseField>
+
+<ResponseField name="description" type="string" required>
+  Human-readable description of the result.
+</ResponseField>
+
+<ResponseField name="content" type="PaperChannelGeokey[]">
+  List of geokey version records.
+  <Expandable title="PaperChannelGeokey properties">
+    <ResponseField name="tenderProductGeokey" type="string">
+      Composite primary key: combination of tender ID, product, and geokey.
+    </ResponseField>
+    <ResponseField name="activationDate" type="string">
+      Date this geokey version became active. ISO 8601 UTC format.
+    </ResponseField>
+    <ResponseField name="tenderId" type="string">
+      Tender identifier.
+    </ResponseField>
+    <ResponseField name="product" type="string">
+      Product type.
+    </ResponseField>
+    <ResponseField name="geokey" type="string">
+      Geographic key value.
+    </ResponseField>
+    <ResponseField name="lot" type="string">
+      Lot identifier associated with this geokey version.
+    </ResponseField>
+    <ResponseField name="zone" type="string">
+      Zone associated with this geokey version.
+    </ResponseField>
+    <ResponseField name="coverFlag" type="boolean">
+      `true` if this geokey is covered by the delivery driver.
+    </ResponseField>
+    <ResponseField name="dismissed" type="boolean">
+      `true` if this geokey version has been dismissed (superseded by a newer version).
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      Record creation timestamp. ISO 8601 UTC format.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Status codes
+
+| Code | Description |
+|------|-------------|
+| `200` | List of geokey versions |
+| `400` | Input data format error |
+
+### AWS CLI example
+
+```bash
+aws lambda \
+  --profile sso_pn-core-X \
+  invoke \
+  --function-name pn-paper-channel-tenderAPILambda \
+  --payload '{"operation":"GET_GEOKEY","tenderId":"tender-abc-123","product":"AR","geokey":"00100"}' \
+  response.json
+```
+
+</Accordion>
+
+<Accordion title="GET_DELIVERY_DRIVERS — list all delivery drivers">
+
+Returns a list of all delivery drivers registered in the system.
+
+### Payload
+
+<ParamField body="operation" type="string" required>
+  Must be `"GET_DELIVERY_DRIVERS"`.
+</ParamField>
+
+### Response
+
+<ResponseField name="statusCode" type="number" required>
+  `200` on success, `400` on input error.
+</ResponseField>
+
+<ResponseField name="description" type="string" required>
+  Human-readable description of the result.
+</ResponseField>
+
+<ResponseField name="content" type="PaperChannelDeliveryDriver[]">
+  List of all delivery driver records.
+  <Expandable title="PaperChannelDeliveryDriver properties">
+    <ResponseField name="deliveryDriverId" type="string">
+      Unique delivery driver identifier.
+    </ResponseField>
+    <ResponseField name="taxId" type="string">
+      Company tax ID (Partita IVA).
+    </ResponseField>
+    <ResponseField name="businessName" type="string">
+      Company business name.
+    </ResponseField>
+    <ResponseField name="fiscalCode" type="string">
+      Italian fiscal code (codice fiscale).
+    </ResponseField>
+    <ResponseField name="pec" type="string">
+      PEC (certified email) address.
+    </ResponseField>
+    <ResponseField name="phoneNumber" type="string">
+      Phone number.
+    </ResponseField>
+    <ResponseField name="registeredOffice" type="string">
+      Registered office address.
+    </ResponseField>
+    <ResponseField name="createdAt" type="string">
+      Record creation timestamp. ISO 8601 UTC format.
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+### Status codes
+
+| Code | Description |
+|------|-------------|
+| `200` | List of delivery drivers |
+| `400` | Input data format error |
+
+### AWS CLI example
+
+```bash
+aws lambda \
+  --profile sso_pn-core-X \
+  invoke \
+  --function-name pn-paper-channel-tenderAPILambda \
+  --payload '{"operation":"GET_DELIVERY_DRIVERS"}' \
+  response.json
+```
+
+</Accordion>
+
+</AccordionGroup>
+
+---
+
+## Lambda vs REST API
+
+| Capability | Lambda | Back-office REST API |
+|------------|--------|----------------------|
+| Read tenders | Yes | Yes |
+| Read costs and geokeys | Yes | Yes (costs only) |
+| Read delivery drivers | Yes | Yes |
+| Create / update / delete | No | Yes |
+| Authentication | AWS IAM / SSO profile | `x-api-key` header |
+| Best for | Internal automation, scripts, other Lambda functions | Back-office UI, external integrations |
+
+<Note>
+  The Lambda function is read-only. For any write operations (creating or updating tenders, drivers, or costs), use the [back-office REST API](/api/backoffice/tenders).
+</Note>

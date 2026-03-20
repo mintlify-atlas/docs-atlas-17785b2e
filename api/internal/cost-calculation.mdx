@@ -1,0 +1,160 @@
+---
+title: 'Cost calculation'
+description: 'Simulate the cost of a paper shipment for a given postal product, destination geokey, and document size.'
+sidebarTitle: 'Cost calculation'
+---
+
+The cost calculation endpoint lets you simulate the delivery cost for a paper notification before committing to a send request. You supply the postal product, the destination geokey (CAP or foreign country code), and the document dimensions; Paper Channel looks up the applicable rate from the active tender and returns the cost in eurocents.
+
+<Info>
+  Base path: `/paper-channel-private/v2`
+
+  Note that this endpoint is on **v2**, not v1. The path is `/paper-channel-private/v2/tenders/{tenderId}/cost/calculate`.
+
+  This is an internal API. It is not exposed publicly and requires network-level access to the private Paper Channel service.
+</Info>
+
+---
+
+## Calculate shipment cost
+
+`POST /paper-channel-private/v2/tenders/{tenderId}/cost/calculate`
+
+Submit a cost simulation request. Paper Channel validates the input parameters, looks up the rate applicable to the given `tenderId`, `product`, and `geokey`, applies the page-weight model, and returns the calculated cost in eurocents.
+
+### Path parameters
+
+<ParamField path="tenderId" type="string" required>
+  Identifier of the tender (contratto postale) whose rates to use for the calculation.
+
+  - Minimum length: 5
+  - Maximum length: 100
+</ParamField>
+
+### Request body
+
+<ParamField body="product" type="string" required>
+  Postal product type.
+
+  Allowed values:
+  - `AR` — Raccomandata nazionale Andata e Ritorno
+  - `RS` — Raccomandata nazionale Semplice
+  - `890` — Recapito a norma della legge 890/1982
+  - `RIR` — Raccomandata internazionale Andata e Ritorno
+  - `RIS` — Raccomandata internazionale Semplice
+
+  Example: `AR`
+</ParamField>
+
+<ParamField body="geokey" type="string" required>
+  Destination postal code (CAP) for domestic deliveries, or foreign country identifier for international deliveries.
+
+  Example: `00184` (Rome, domestic), `DE` (Germany, international)
+</ParamField>
+
+<ParamField body="numSides" type="integer" required>
+  Number of sides (faces) that make up the document. Used together with `isReversePrinter` to calculate the number of physical sheets and the resulting envelope weight.
+
+  Example: `5`
+</ParamField>
+
+<ParamField body="isReversePrinter" type="boolean" required>
+  Set to `true` if the document is printed double-sided (fronte-retro). When `true`, every two sides produce one printed sheet, halving the sheet count compared to single-sided printing.
+</ParamField>
+
+<ParamField body="pageWeight" type="integer">
+  Weight of a single sheet in grams. Used to calculate the total envelope weight when a precise weight model is required.
+
+  Example: `15`
+</ParamField>
+
+### Responses
+
+| Status | Meaning |
+|--------|---------|
+| `200` | Calculation succeeded. Returns the cost in eurocents. |
+| `400` | Syntactic validation error in the request body. |
+| `404` | No tender found for the given `tenderId`. |
+
+#### 200 response — `ShipmentCalculateResponse`
+
+<ResponseField name="cost" type="integer">
+  Calculated shipment cost in eurocents.
+
+  Example: `350` (= €3.50)
+</ResponseField>
+
+### How the cost is calculated
+
+Paper Channel applies the following logic:
+
+1. Resolves the rate table for the given `tenderId`.
+2. Selects the rate row matching `product` and `geokey`.
+3. Calculates the number of printed sheets from `numSides` and `isReversePrinter`.
+4. Applies the `pageWeight` (or a default if omitted) to compute the envelope weight bracket.
+5. Looks up the cost for that weight bracket in the rate table.
+
+<Note>
+  The cost returned is a simulation based on the current tender configuration. The actual cost charged during a send request may differ if the tender rates change between simulation and send.
+</Note>
+
+<RequestExample>
+
+```bash Calculate cost — domestic AR
+curl --request POST \
+  --url https://api.paperchannel.pagopa.local/paper-channel-private/v2/tenders/TENDER-2024-001/cost/calculate \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "product": "AR",
+    "geokey": "00184",
+    "numSides": 6,
+    "isReversePrinter": true,
+    "pageWeight": 15
+  }'
+```
+
+```bash Calculate cost — international RIS
+curl --request POST \
+  --url https://api.paperchannel.pagopa.local/paper-channel-private/v2/tenders/TENDER-2024-001/cost/calculate \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "product": "RIS",
+    "geokey": "DE",
+    "numSides": 4,
+    "isReversePrinter": false
+  }'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200
+{
+  "cost": 350
+}
+```
+
+```json 404
+{
+  "status": 404,
+  "title": "Not Found",
+  "detail": "No tender found for the given tenderId.",
+  "traceId": "123e4567-e89b-12d3-a456-426614174030",
+  "timestamp": "2024-03-15T12:00:00.444Z",
+  "errors": [{ "code": "PN_PAPERCHANNEL_NOT_FOUND" }]
+}
+```
+
+```json 400
+{
+  "status": 400,
+  "title": "Bad Request",
+  "detail": "Validation error: 'product' must be one of AR, RS, 890, RIR, RIS.",
+  "traceId": "123e4567-e89b-12d3-a456-426614174031",
+  "timestamp": "2024-03-15T12:00:00.444Z",
+  "errors": [{ "code": "PN_PAPERCHANNEL_VALIDATION_ERROR" }]
+}
+```
+
+</ResponseExample>
