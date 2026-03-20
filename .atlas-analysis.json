@@ -1,0 +1,116 @@
+{
+  "projectType": "api-service",
+  "projectName": "PN Paper Channel",
+  "projectDescription": "A Spring Boot microservice for managing paper (postal) delivery requests within the PagoPA digital notification platform, handling preparation, sending, and tracking of registered mail correspondence.",
+  "theme": "linden",
+  "primaryColor": "#0066CC",
+  "lightColor": "#E6F0FF",
+  "darkColor": "#003D7A",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "introduction",
+              "architecture",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/paper-delivery-flow",
+              "concepts/tenders-and-costs",
+              "concepts/queue-events",
+              "concepts/address-resolution"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/local-development",
+              "guides/configuration",
+              "guides/aws-infrastructure",
+              "guides/tender-management"
+            ]
+          },
+          {
+            "group": "Integrations",
+            "pages": [
+              "integrations/external-channel",
+              "integrations/safe-storage",
+              "integrations/national-registries",
+              "integrations/data-vault",
+              "integrations/address-manager"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Internal API",
+            "pages": [
+              "api/internal/paper-messages",
+              "api/internal/check-address",
+              "api/internal/notification-rework",
+              "api/internal/cost-calculation"
+            ]
+          },
+          {
+            "group": "Back-Office API",
+            "pages": [
+              "api/backoffice/tenders",
+              "api/backoffice/delivery-drivers",
+              "api/backoffice/costs"
+            ]
+          },
+          {
+            "group": "Lambda API",
+            "pages": [
+              "api/lambda/tender-api"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Asynchronous paper delivery request preparation and submission",
+    "Multi-phase delivery flow with address validation and resolution",
+    "Tender (procurement contract) and cost management for postal operators",
+    "SQS-based event processing with chained message handlers for delivery status updates",
+    "Integration with National Registries for address lookup and de-anonymization",
+    "KMS-based encryption for sensitive address data via AWS Encryption SDK",
+    "DynamoDB-backed persistence for delivery requests, tenders, costs, and geokeys",
+    "Automatic retry logic with configurable redrive for failed deliveries",
+    "F24 attachment support for tax document inclusion in paper mail",
+    "Lambda-based Tender API for lightweight tender data access"
+  ],
+  "publicApiSurface": [
+    "POST /paper-channel-private/v1/b2b/paper-deliveries-send/{requestId}",
+    "GET /paper-channel-private/v1/b2b/paper-deliveries-send/{requestId}",
+    "POST /paper-channel-private/v1/b2b/paper-deliveries-prepare/{requestId}",
+    "GET /paper-channel-private/v1/b2b/paper-deliveries-prepare/{requestId}",
+    "GET /paper-channel-private/v1/b2b/paper-deliveries-cost",
+    "POST /paper-channel-private/v1/check-address",
+    "POST /paper-channel-private/v1/notification-rework",
+    "GET /paper-channel-bo/v1/tenders",
+    "GET /paper-channel-bo/v1/tenders/{tenderCode}",
+    "POST /paper-channel-bo/v1/tenders/{tenderCode}",
+    "DELETE /paper-channel-bo/v1/tenders/{tenderCode}",
+    "GET /paper-channel-bo/v1/delivery-drivers",
+    "POST /paper-channel-bo/v1/tenders/{tenderCode}/delivery-drivers/{driverCode}",
+    "GET /paper-channel-bo/v1/tenders/{tenderCode}/delivery-drivers/{driverCode}/costs",
+    "Lambda: GET_TENDERS",
+    "Lambda: GET_TENDER_ACTIVE",
+    "Lambda: GET_COSTS",
+    "Lambda: GET_COST",
+    "Lambda: GET_GEOKEY",
+    "Lambda: GET_DELIVERY_DRIVERS"
+  ]
+}
