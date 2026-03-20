@@ -1,0 +1,115 @@
+---
+title: 'PC retry'
+description: 'Check whether a retry attempt exists for a given paper delivery request, used internally during error-recovery flows.'
+sidebarTitle: 'PC retry'
+---
+
+The PC retry endpoint is used internally by the message handler chain to determine whether a new retry attempt should be created for a failed paper delivery request. It resolves the next retry `requestId`, the associated delivery driver, and the retry configuration based on the original request.
+
+<Info>
+  Base path: `/paper-channel-private/v1/b2b`
+
+  This is an internal API. It is not exposed publicly and requires network-level access to the private Paper Channel service.
+</Info>
+
+---
+
+## Check PC retry
+
+`GET /paper-channel-private/v1/b2b/pc-retry/{requestId}`
+
+Verifies whether a retry opportunity exists for the delivery request identified by `requestId`. When a retry is available, the response includes the new `requestId` to use for the next attempt, along with the parent request identifier and the assigned delivery driver.
+
+This endpoint is called by the `ProxyCON996MessageHandler` and related retry handlers when processing error events such as `CON996`.
+
+### Path parameters
+
+<ParamField path="requestId" type="string" required>
+  The identifier of the paper delivery request to check for retry.
+
+  - Minimum length: 5
+  - Maximum length: 100
+</ParamField>
+
+### Query parameters
+
+<ParamField query="checkApplyRasterization" type="boolean" required default="false">
+  Set to `true` when called in response to a `CON996` event (rasterization retry). Set to `false` for all other retry scenarios.
+
+  This flag controls whether the retry logic checks for rasterization eligibility in addition to standard retry rules.
+</ParamField>
+
+### Responses
+
+| Status | Meaning |
+|--------|---------|
+| `200` | Retry information resolved successfully. |
+| `404` | No delivery request found for the given `requestId`. |
+| `500` | Internal server error. |
+
+#### 200 response — `PcRetryResponse`
+
+<ResponseField name="requestId" type="string">
+  The new `requestId` generated for the retry attempt, if a retry is available. Use this value to submit the next prepare or send request.
+</ResponseField>
+
+<ResponseField name="parentRequestId" type="string">
+  The `requestId` of the original request from which this retry was generated.
+</ResponseField>
+
+<ResponseField name="deliveryDriverId" type="string">
+  The identifier of the delivery driver assigned to the retry attempt.
+</ResponseField>
+
+<ResponseField name="pcRetry" type="string">
+  Internal retry configuration string used to drive the retry logic.
+</ResponseField>
+
+<ResponseField name="retryFound" type="boolean">
+  `true` if a valid retry opportunity was found for the request. `false` if no further retries are available.
+</ResponseField>
+
+<RequestExample>
+
+```bash Check for standard retry
+curl --request GET \
+  --url 'https://api.paperchannel.pagopa.local/paper-channel-private/v1/b2b/pc-retry/ABCD-HILM-YKWX-202202-1_rec0_try1?checkApplyRasterization=false'
+```
+
+```bash Check for CON996 rasterization retry
+curl --request GET \
+  --url 'https://api.paperchannel.pagopa.local/paper-channel-private/v1/b2b/pc-retry/ABCD-HILM-YKWX-202202-1_rec0_try1?checkApplyRasterization=true'
+```
+
+</RequestExample>
+
+<ResponseExample>
+
+```json 200 — retry found
+{
+  "requestId": "ABCD-HILM-YKWX-202202-1_rec0_try2",
+  "parentRequestId": "ABCD-HILM-YKWX-202202-1_rec0_try1",
+  "deliveryDriverId": "driver-poste-001",
+  "pcRetry": "RETRY_CONFIG_1",
+  "retryFound": true
+}
+```
+
+```json 200 — no retry available
+{
+  "retryFound": false
+}
+```
+
+```json 404
+{
+  "status": 404,
+  "title": "Not Found",
+  "detail": "No delivery request found for the given requestId.",
+  "traceId": "123e4567-e89b-12d3-a456-426614174040",
+  "timestamp": "2024-03-15T15:00:00.444Z",
+  "errors": [{ "code": "PN_PAPERCHANNEL_NOT_FOUND" }]
+}
+```
+
+</ResponseExample>

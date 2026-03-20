@@ -71,7 +71,8 @@
               "api/internal/paper-messages",
               "api/internal/check-address",
               "api/internal/notification-rework",
-              "api/internal/cost-calculation"
+              "api/internal/cost-calculation",
+              "api/internal/pc-retry"
             ]
           },
           {
